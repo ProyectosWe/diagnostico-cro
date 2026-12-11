@@ -62,7 +62,8 @@ export async function startDevice(tabId, device) {
     await chrome.debugger.attach(target, '1.3');
     state.attached = true;
     const send = (m, p = {}) => chrome.debugger.sendCommand(target, m, p);
-    await send('Network.enable');
+    // Sin guardar el contenido de las respuestas: solo hacen falta los códigos de estado.
+    await send('Network.enable', { maxTotalBufferSize: 0, maxResourceBufferSize: 0 });
     await send('Runtime.enable');
     await send('Page.enable');
     await send('Emulation.setDeviceMetricsOverride', { width: d.width, height: d.height, deviceScaleFactor: d.deviceScaleFactor, mobile: d.mobile });

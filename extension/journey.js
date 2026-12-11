@@ -108,7 +108,13 @@ export async function runJourney(tabId, api) {
       const label = DEVICES[device].label;
       api.setDeviceRun(tabId, device, { steps: {}, status: 'running', startedAt: Date.now(), stoppedAt: '', reason: '' });
       api.setJourney(tabId, { running: true, device, currentStep: '', message: `${label}: preparando…` });
-      if (opts.freshVisitor !== false) await clearSite(origin);
+      // Los datos de la tienda se borran con la pestaña fuera del sitio: borrarlos con la página
+      // abierta (service worker, IndexedDB) puede dejarla colgada.
+      if (opts.freshVisitor !== false) {
+        await chrome.tabs.update(tabId, { url: 'about:blank' });
+        await sleep(800);
+        await clearSite(origin);
+      }
       const em = await startDevice(tabId, device);
       if (!em.emulated) api.addLog(tabId, `• [${label}] sin simulación de dispositivo: ${em.attachError || 'Chrome no dejó conectar el depurador'}. Sigue en la vista actual.`);
       // Cada paso, hecho o no, deja su captura en el dispositivo que se está recorriendo.
