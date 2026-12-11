@@ -2,6 +2,7 @@ import { TIERS, PROFILES, evaluate } from './baseline.js';
 import { buildInsights, LIGHT } from './insights.js';
 import { deviceSummaries, deviceLines } from './devices.js';
 import { METRICS as CLARITY_METRICS, formatMetric, clarityLines } from './clarity.js';
+import { conversionReport } from './conversion-report.js';
 
 const stepsOf = session => PROFILES[session.profile || 'ecommerce'].steps;
 const profileLabel = session => PROFILES[session.profile || 'ecommerce'].label;
@@ -96,7 +97,7 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 
 const LIGHT_LABEL = { ok: 'l-ok', warn: 'l-warn', bad: 'l-bad', idle: 'l-idle' };
 
-export function htmlReport(session, result, shots = {}) {
+function legacyHtmlReport(session, result, shots = {}) {
   const ins = buildInsights(session, result);
   const date = new Date(session.startedAt);
   const dateText = date.toLocaleDateString('es-AR');
@@ -219,7 +220,7 @@ ${ins.findings.map((f, i) => `<div class="card${i === 0 && f.light === 'bad' ? '
 
 ${devicesSection(session, shots)}
 ${claritySection(session)}
-${formsSection(ins.forms)}
+${formsCards(ins.forms) ? `<section class="band forms"><div class="wrap"><div class="hud">[ MAPA DE FORMULARIOS ]</div>${formsCards(ins.forms)}</div></section>` : ''}
 <section class="band"><div class="wrap grid2">
 <div>
 <div class="hud">[ PRÓXIMOS PASOS ]</div>
@@ -294,18 +295,15 @@ function suiteAnnex(session) {
 const escH = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const STEP_LIGHT = { ok: ['l-ok', 'Se mide'], no: ['l-bad', 'No se mide'], maybe: ['l-warn', 'A confirmar'] };
 
-function formsSection(forms = []) {
+function formsCards(forms = []) {
   if (!forms.length) return '';
   const multi = forms.filter(f => f.multi).length;
-  return `<section class="band forms"><div class="wrap">
-<div class="hud">[ MAPA DE FORMULARIOS ]</div>
-<h2>Qué se ve de cada formulario, paso por paso</h2>
+  return `<h2>Qué se ve de cada formulario, paso por paso</h2>
 <p>Encontramos ${forms.length} formulario${forms.length === 1 ? '' : 's'}${multi ? ` (${multi} con varios pasos)` : ''}. ${forms.some(f => f.walk?.steps?.length > 1) ? `Los completamos con datos de prueba ("Prueba Diagnóstico") paso por paso${forms.some(f => f.walk?.stop === 'submitted') ? ', hasta enviarlos' : ', sin enviarlos'}, y registramos qué llega a GA4 en cada uno.` : 'Los recorrimos sin completarlos ni enviarlos.'}</p>
 ${forms.map(f => `<div class="card"><span class="light ${f.issues.some(i => i.light === 'bad') ? 'l-bad' : f.issues.some(i => i.light === 'warn') ? 'l-warn' : 'l-ok'}">${f.rows.length} paso${f.rows.length === 1 ? '' : 's'}</span>
 <h3>${escH(f.title)}</h3><div class="url">${escH(f.url.replace(/^https?:\/\//, ''))}</div>
 <div class="fsteps">${f.rows.map(r => `<div class="fstep ${r.state}"><span class="light ${STEP_LIGHT[r.state][0]}">${String(r.n).padStart(2, '0')} · ${STEP_LIGHT[r.state][1]}</span><b>${escH(r.label)}</b><small>${r.fields ? `${r.fields} campo${r.fields === 1 ? '' : 's'}${r.options > 1 ? ` · ${r.options} opciones` : ''}` : escH(r.detail)}</small></div>`).join('')}</div>
-<ul class="sq">${f.issues.map(i => `<li>${escH(i.text)}</li>`).join('')}</ul></div>`).join('')}
-</div></section>`;
+<ul class="sq">${f.issues.map(i => `<li>${escH(i.text)}</li>`).join('')}</ul></div>`).join('')}`;
 }
 
 function formsAnnex(forms = []) {
@@ -368,3 +366,42 @@ ${d.rows.filter(r => r.note).map(r => `<br><span class="meta">${esc(r.label)}:</
 ${d.jsErrors.length ? `<br><span class="meta">Errores de JavaScript:</span> ${d.jsErrors.map(esc).join(' · ')}` : ''}
 ${d.failedRequests.length ? `<br><span class="meta">Pedidos que fallaron:</span> ${d.failedRequests.map(esc).join(' · ')}` : ''}</li>`).join('')}</ul>`;
 }
+
+/** Informe que se entrega: formato del diagnóstico de conversión del Área de Proyectos. */
+export function htmlReport(session, result, shots = {}) {
+  const ins = buildInsights(session, result);
+  const tiers = Object.entries(TIERS).map(([tier, info]) => `
+    <h3>${esc(info.label)} <span class="meta">· si faltan: ${esc(info.alert.toLowerCase())}</span></h3>
+    <div class="tablewrap"><table><thead><tr><th>Evento</th><th>Estado</th><th>GA4</th><th>dataLayer</th><th>GTM</th><th>Detalle</th></tr></thead><tbody>
+    ${result.rows.filter(r => r.tier === tier).map(r => `<tr><td>${r.label !== r.name ? `${esc(r.label)}<br>` : ''}<code>${esc(r.name)}</code></td>
+      <td><span class="light ${LIGHT_LABEL[LIGHT[r.state]]}">${esc(r.state)}</span></td>
+      <td>${r.sentCount ? `Sí (${r.sentCount})` : 'No'}</td><td>${r.inDataLayer ? 'Sí' : 'No'}</td>
+      <td>${r.inGtm ? 'Configurado' : '-'}</td><td>${esc(r.notes.join(' '))}</td></tr>`).join('')}
+    </tbody></table></div>`).join('');
+  const gtm = Object.entries(session.gtm || {}).map(([id, c]) => `<li><b>${esc(id)}</b> ${c.status === 'ok'
+    ? `· versión ${esc(c.version)} · eventos GA4 configurados: ${esc((c.events || []).map(e => e.name + (e.paused ? ' (pausado)' : '')).join(', ') || 'ninguno')}`
+    : esc(c.error || c.status)}</li>`).join('');
+  const clarityTable = (() => {
+    const c = session.clarity;
+    if (!c?.loadedAt) return '';
+    const cols = ['celular', 'computadora', 'tablet'].filter(k => c.devices[k]);
+    const nn = v => (v === null || v === undefined ? '—' : Number(v).toLocaleString('es-AR'));
+    const row = (label, f) => `<tr><td>${esc(label)}</td>${cols.map(k => `<td class="num">${f(c.devices[k])}</td>`).join('')}</tr>`;
+    return `<h3>Clarity, últimas ${c.days * 24} h</h3><div class="tablewrap"><table><thead><tr><th></th>${cols.map(k => `<th class="num">${esc(k)}</th>`).join('')}</tr></thead><tbody>
+${row('Sesiones', d => nn(d.sessions))}${row('Sesiones de bots', d => nn(d.bots))}
+${Object.entries(CLARITY_METRICS).map(([key, m]) => row(m.label, d => formatMetric(key, d.metrics[key]))).join('')}</tbody></table></div>`;
+  })();
+  const body = `<p>Estados: Correcto (llegó con los datos clave), Parcial (llegó incompleto o no salió del sitio), Con errores, No detectado (el recorrido pasó por ese paso y no apareció) y No verificable (el recorrido no llegó a ese paso).</p>
+${tiers}
+${result.others.length ? `<h3>Otros eventos enviados a GA4</h3><p><code>${esc(result.others.join(', '))}</code></p>` : ''}
+<h3>Etiquetas</h3>
+<ul class="plain">
+<li><b>Propiedades GA4:</b> ${esc(session.gaIds.filter(id => /^G-/.test(id)).join(', ') || 'ninguna recibió datos')}</li>
+${(session.uaIds || []).length ? `<li><b>Universal Analytics:</b> ${esc(session.uaIds.join(', '))} (ya no recibe datos)</li>` : ''}
+${gtm || '<li>No se detectó un contenedor de Google Tag Manager.</li>'}
+</ul>
+${suiteAnnex(session)}${clarityTable}${formsAnnex(ins.forms)}${devicesAnnex(session)}`;
+  return conversionReport({ session, result, ins, shots, annex: { body, forms: formsCards(ins.forms) } });
+}
+
+export { legacyHtmlReport };

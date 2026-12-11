@@ -3,6 +3,7 @@
 // sesión del navegador y se borra al desconectar o al cerrar Chrome.
 import { GOOGLE_CLIENT_ID } from '../config.js';
 import { analyzeGtmVersion, summarizeGa4 } from './suite.js';
+import { REQUESTS, summarizeFunnel, summarizeDevices, summarizeChannels } from './ga4funnel.js';
 
 const SCOPES = ['https://www.googleapis.com/auth/analytics.readonly', 'https://www.googleapis.com/auth/tagmanager.readonly'];
 const ADMIN = 'https://analyticsadmin.googleapis.com/v1beta';
@@ -112,7 +113,14 @@ export async function readGa4(property) {
       dimensionFilter: { filter: { fieldName: 'eventName', stringFilter: { value: 'purchase' } } }
     }).catch(() => null)
   ]);
-  return summarizeGa4({ property, history, realtime, keyEvents, purchase });
+  // Embudo, dispositivos y canales para el informe de conversión (si falla, el resto sigue).
+  const [funnel, devices, channels] = await Promise.all(['funnel', 'devices', 'channels'].map(k => api(`${DATA}/${property.id}:runReport`, REQUESTS[k]).catch(() => null)));
+  return {
+    ...summarizeGa4({ property, history, realtime, keyEvents, purchase }),
+    funnel: funnel ? summarizeFunnel(funnel) : null,
+    devices: devices ? summarizeDevices(devices) : null,
+    channels: channels ? summarizeChannels(channels) : null
+  };
 }
 
 export async function readGtm(publicId, conversionPattern) {

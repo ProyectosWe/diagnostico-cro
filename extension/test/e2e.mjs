@@ -66,6 +66,13 @@ try {
         [/keyEvents/, { keyEvents: [{ eventName: 'begin_checkout' }] }],
         [/runRealtimeReport/, { rows: [row('view_item', 3), row('page_view', 8)] }],
         [/runReport/, body => /transactionId/.test(body) ? { rows: [row('A-1', 50, 90000), row('(not set)', 4, 0)] }
+          : /sessionDefaultChannelGroup/.test(body) ? { rows: [row('Paid Social', 52000, 40, 30), row('Organic Search', 21000, 30, 22), row('Direct', 9000, 12, 8)] }
+          : /eventName"\}\]/.test(body) && /deviceCategory/.test(body) ? { dimensionHeaders: [{ name: 'deviceCategory' }, { name: 'eventName' }, { name: 'dateRange' }], rows: [
+            ...[['mobile', [64000, 30000, 4100, 1500, 480]], ['desktop', [16000, 9000, 1700, 900, 500]]].flatMap(([d, v]) => ['session_start', 'view_item', 'add_to_cart', 'begin_checkout', 'purchase']
+              .flatMap((e, i) => [{ dimensionValues: [{ value: d }, { value: e }, { value: 'actual' }], metricValues: [{ value: String(v[i]) }] }, { dimensionValues: [{ value: d }, { value: e }, { value: 'anterior' }], metricValues: [{ value: String(Math.round(v[i] * 0.9)) }] }]))] }
+          : /deviceCategory/.test(body) ? { dimensionHeaders: [{ name: 'deviceCategory' }, { name: 'dateRange' }], rows: [
+            { dimensionValues: [{ value: 'mobile' }, { value: 'actual' }], metricValues: ['70000', '64000', '480', '9000000'].map(value => ({ value })) },
+            { dimensionValues: [{ value: 'desktop' }, { value: 'actual' }], metricValues: ['18000', '16000', '500', '11000000'].map(value => ({ value })) }] }
           : { rows: [row('page_view', 50000), row('view_item', 12000), row('purchase', 54), row('view_cart', 800), row('add_shipping_info', 300)] }],
         [/containers:lookup/, { path: 'accounts/1/containers/2', name: 'Tienda demo', publicId: gtm }],
         [/versions:live/, { containerVersionId: '17', name: 'Black Friday', trigger: [{ triggerId: '5', name: 'Gracias', type: 'pageview' }],

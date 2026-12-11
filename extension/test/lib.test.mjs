@@ -242,6 +242,6 @@ test('formularios: pasos sin medir, conversión al abrir y especificación', asy
   assert.match(ins.title, /en qué paso/);
   const { htmlReport } = await import('../lib/report.js');
   const html = htmlReport(session, evaluate({ profile: 'leads', hits: session.hits, covered: new Set(session.covered) }));
-  assert.match(html, /MAPA DE FORMULARIOS/);
+  assert.match(html, /Qué se ve de cada formulario, paso por paso/);
   assert.match(html, /form_step/);
 });
