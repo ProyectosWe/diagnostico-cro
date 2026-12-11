@@ -33,9 +33,15 @@ try {
   await panel.goto(`chrome-extension://${extId}/panel.html`);
   const call = msg => panel.evaluate(m => chrome.runtime.sendMessage(m), { tabId, ...msg });
   await call({ type: 'start', reload: false });
+  // En el uso real la tienda es la pestaña visible (el panel va al costado): las capturas lo necesitan.
+  await store.bringToFront();
   if (process.argv.includes('--type')) await call({ type: 'option', key: 'typeInForms', value: true });
   if (process.argv.includes('--no-advance')) await call({ type: 'option', key: 'advanceForms', value: false });
+  // --checkout completa envío y pago con datos de prueba (por defecto frena en el inicio del checkout).
+  if (process.argv.includes('--checkout') || process.argv.includes('--purchase')) await call({ type: 'option', key: 'checkoutTest', value: true });
   if (process.argv.includes('--purchase')) await call({ type: 'option', key: 'purchaseTest', value: true });
+  // --device celular|computadora|ambos (por defecto, ambos).
+  if (process.argv.includes('--device')) await call({ type: 'option', key: 'devices', value: process.argv[process.argv.indexOf('--device') + 1] });
   if (process.argv.includes('--submit')) await call({ type: 'option', key: 'submitForms', value: true });
   await call({ type: 'auto' });
 
@@ -87,13 +93,27 @@ try {
   console.log(session.log.map(l => l.text).join('\n'));
   console.log('\n' + textSummary(session, result));
   if (process.argv.includes('--dump')) fs.writeFileSync(process.argv[process.argv.indexOf('--dump') + 1], JSON.stringify(session, null, 1));
-  if (process.argv.includes('--report')) fs.writeFileSync(process.argv[process.argv.indexOf('--report') + 1], htmlReport(session, result));
+  if (process.argv.includes('--report')) fs.writeFileSync(process.argv[process.argv.indexOf('--report') + 1], htmlReport(session, result, (await call({ type: 'shots' })).shots || {}));
   const by = Object.fromEntries(result.rows.map(r => [r.name, r.state]));
-  const expected = { view_item: 'Correcto', add_to_cart: 'Parcial', begin_checkout: 'Correcto', purchase: 'No verificable', view_item_list: 'Correcto', select_item: 'Correcto', search: 'Parcial', view_cart: 'No detectado', remove_from_cart: 'Correcto', select_promotion: 'Correcto', add_shipping_info: 'Correcto', add_payment_info: 'Correcto' };
+  const checkout = process.argv.includes('--checkout') || process.argv.includes('--purchase');
+  const expected = { view_item: 'Correcto', add_to_cart: 'Parcial', begin_checkout: 'Correcto', purchase: 'No verificable', view_item_list: 'Correcto', select_item: 'Correcto', search: 'Parcial', view_cart: 'No detectado', remove_from_cart: 'Correcto', select_promotion: 'Correcto',
+    add_shipping_info: checkout ? 'Correcto' : 'No verificable', add_payment_info: checkout ? 'Correcto' : 'No verificable' };
   if (process.argv.includes('--purchase')) expected.purchase = 'Correcto';
   // Con GA4: purchase pasa a verificado (con compras sin pedido = Parcial), view_cart aparece en 28 días.
   if (mockGoogle) Object.assign(expected, { purchase: 'Con errores', view_cart: 'Parcial', add_shipping_info: 'Correcto', sign_up: 'No detectado' });
   const wrong = realUrl ? [] : Object.entries(expected).filter(([k, v]) => by[k] !== v);
+  // Cada dispositivo tiene que haber hecho su recorrido, con capturas.
+  const shots = (await call({ type: 'shots' })).shots || {};
+  for (const [d, run] of Object.entries(session.devices || {})) {
+    const steps = Object.entries(run.steps || {}).map(([id, st]) => `${id}:${st.status}`).join(' ');
+    console.log(`DISPOSITIVO ${d}: ${run.status}${run.reason ? ` (${run.reason})` : ''} · simulado: ${run.emulated}${run.attachError ? ` [${run.attachError}]` : ""} · cortes: ${run.reconnects} · capturas: ${Object.keys(shots[d] || {}).length} · errores JS: ${(run.jsErrors || []).length} · pedidos fallidos: ${(run.failedRequests || []).length}\n  ${steps}`);
+  }
+  const devicesWanted = process.argv.includes('--device') ? process.argv[process.argv.indexOf('--device') + 1] : 'ambos';
+  const wantedList = devicesWanted === 'ambos' ? ['celular', 'computadora'] : [devicesWanted];
+  if (!realUrl) for (const d of wantedList) {
+    const run = session.devices?.[d];
+    if (!run || run.status !== 'done' || run.steps?.checkout?.status !== 'ok' || !Object.keys(shots[d] || {}).length) wrong.push([`dispositivo ${d}`, run?.status || 'sin recorrido']);
+  }
   if (process.argv.includes('--shot')) {
     await panel.setViewportSize({ width: 400, height: 900 });
     await panel.goto(`chrome-extension://${extId}/panel.html?tab=${tabId}`);

@@ -2,6 +2,8 @@
 // carrito e inicio del checkout. Nunca completa datos ni confirma una compra.
 // Si un paso falla, queda para que lo haga quien revisa (modo asistido).
 
+import { DEVICES, deviceList, clearSite, startDevice } from './lib/device.js';
+
 const running = new Map(); // tabId -> { cancelled }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -58,248 +60,282 @@ export async function runJourney(tabId, api) {
   running.set(tabId, job);
   const s = api.getSession(tabId);
   const origin = s?.origin;
+  const opts = s?.options || {};
+  const devices = deviceList(opts.devices);
   const check = () => { if (job.cancelled) throw new Error('lo frenó quien revisa'); };
-  const step = (id, message) => api.setJourney(tabId, { running: true, currentStep: id, message });
-  const ok = (id, note) => { api.markStep(tabId, id, 'ok', note); api.addLog(tabId, `✔ ${note}`); };
-  const fail = (id, note) => { api.markStep(tabId, id, 'fail', note); api.addLog(tabId, `✖ ${note}`); };
   // ¿Llegó a GA4 o al dataLayer alguno de estos eventos desde ts?
   const hitSince = (ts, names) => {
     const cur = api.getSession(tabId);
     return !!cur && [...cur.hits, ...cur.dl].some(h => names.includes(h.name) && (h.ts || 0) >= ts - 500);
   };
+  let profile = s?.profile || null;
 
   try {
     if (!origin || !/^https?:/.test(origin)) throw new Error('abrí la tienda en esta pestaña antes de empezar');
-
-    // 1. Home
-    step('home', 'Abriendo la home…');
-    await chrome.tabs.update(tabId, { url: origin + '/' });
-    await waitForLoad(tabId);
-    ok('home', 'Home abierta.');
-    check();
-
-    let home = await inPage(tabId, 'scan');
-    let gateDone = null;
-    // Sitios que piden localidad antes de mostrar algo (ej.: servicios por zona).
-    if (home && !home.shop && !home.leads) {
-      const u = await currentUrl(tabId);
-      gateDone = await inPage(tabId, 'gate');
-      if (gateDone?.ok) {
-        await waitForLoad(tabId, { fromUrl: u, settle: 3000 });
-        home = await inPage(tabId, 'scan');
-      }
-    }
-    const platform = home?.platform || '';
-    if (platform) api.setJourney(tabId, { platform });
-    let profile = api.getSession(tabId)?.profile;
-    if (!profile) {
-      profile = home?.profile || 'ecommerce';
-      api.setProfile(tabId, profile, true);
-    }
-    if (profile === 'leads') {
-      let leadsError = null;
-      await runLeads(tabId, api, { origin, check, step, ok, fail, hitSince, gateDone }).catch(error => { leadsError = error; });
-      if (leadsError && /frenó/.test(leadsError.message)) throw leadsError;
-      await runFormMap(tabId, api, { origin, check, step, ok, fail });
-      if (leadsError) throw leadsError;
-      api.setJourney(tabId, { running: false, currentStep: '', message: 'Recorrido terminado. No se envió ningún formulario.' });
-      return;
-    }
-
-    // Banner de promoción (select_promotion). Después se vuelve a la home.
-    step('promo', 'Tocando un banner de la home…');
-    let url = await currentUrl(tabId);
-    const promo = await inPage(tabId, 'clickBanner');
-    if (promo?.ok) {
-      await waitForLoad(tabId, { fromUrl: url, settle: 2500 });
-      ok('promo', `Clic en un banner de la home${promo.label ? ` ("${promo.label}")` : ''}.`);
-      await chrome.tabs.update(tabId, { url: origin + '/' });
-      await waitForLoad(tabId, { settle: 2000 });
-    } else api.markStep(tabId, 'promo', 'skip', 'No encontré banners con link en la home.');
-    check();
-
-    // 2. Búsqueda
-    step('search', 'Probando el buscador…');
-    url = await currentUrl(tabId);
-    const searched = await inPage(tabId, 'search', home?.searchTerm || 'a');
-    let searchGrid = null, searchUrl = '';
-    if (searched?.ok) {
-      await waitForLoad(tabId, { fromUrl: url });
-      searchUrl = await currentUrl(tabId);
-      searchGrid = await inPage(tabId, 'countProducts');
-      ok('search', `Búsqueda de "${searched.term}".`);
-    } else fail('search', 'No encontré el buscador. Probalo a mano si el sitio tiene uno.');
-    check();
-
-    // 3. Categoría: solo vale si es un listado con productos.
-    step('listing', 'Buscando una categoría con productos…');
-    if ((await currentUrl(tabId)) !== origin + '/') {
-      await chrome.tabs.update(tabId, { url: origin + '/' });
-      await waitForLoad(tabId, { settle: 2000 });
-    }
-    const candidates = (await inPage(tabId, 'listingCandidates')) || [];
-    let listing = null;
-    const skipped = [];
-    for (const [i, cand] of candidates.slice(0, 6).entries()) {
+    for (const [i, device] of devices.entries()) {
       check();
-      url = await currentUrl(tabId);
-      // El primer intento es con clic (como un usuario); los siguientes, abriendo la dirección.
-      const clicked = i === 0 ? await inPage(tabId, 'clickHref', cand.href) : null;
-      if (!clicked?.ok) await chrome.tabs.update(tabId, { url: cand.href });
-      await waitForLoad(tabId, { fromUrl: url, settle: 2500 });
-      const grid = await inPage(tabId, 'countProducts');
-      if (grid?.count >= 2) { listing = { ...cand, count: grid.count }; break; }
-      skipped.push(cand.label || cand.href);
-    }
-    if (!listing && searched?.ok && searchGrid?.count >= 2) {
-      await chrome.tabs.update(tabId, { url: searchUrl });
-      await waitForLoad(tabId, { settle: 2500 });
-      listing = { label: `resultados de búsqueda (${searchGrid.count} productos)`, search: true };
-    }
-    if (listing) {
-      const extra = skipped.length ? ` Descarté por no tener productos: ${skipped.join(', ')}.` : '';
-      if (listing.search) fail('listing', `No encontré una categoría con productos; sigo desde los resultados de búsqueda.${extra}`);
-      else ok('listing', `Categoría: ${listing.label || listing.href} (${listing.count} productos).${extra}`);
-    } else {
-      fail('listing', 'No encontré una categoría con productos. Entrá a una a mano.');
-      await chrome.tabs.update(tabId, { url: origin + '/' });
-      await waitForLoad(tabId, { settle: 2000 });
-    }
-    check();
-
-    // 4. Producto (con clic desde el listado, para que se dispare select_item)
-    step('product', 'Abriendo un producto…');
-    url = await currentUrl(tabId);
-    const product = await inPage(tabId, 'clickProduct');
-    if (!product?.ok) {
-      fail('product', 'No encontré un producto para abrir. Abrí uno a mano y seguí desde ahí.');
-      throw new Error('falta un producto para seguir');
-    }
-    await waitForLoad(tabId, { fromUrl: url });
-    const detail = await inPage(tabId, 'productPage');
-    if (!detail?.ok && !hitSince(product.ts, ['view_item'])) {
-      fail('product', `Abrí "${product.label}", pero no parece una página de producto (no tiene botón de compra).`);
-      throw new Error('no se llegó a una página de producto');
-    }
-    ok('product', `Producto: ${product.label || product.href}.`);
-    const productUrl = await currentUrl(tabId);
-    check();
-
-    // 5. Agregar al carrito: se confirma con el evento, el contador o el carrito abierto.
-    step('add_to_cart', 'Agregando al carrito…');
-    url = await currentUrl(tabId);
-    const before = await inPage(tabId, 'cartState');
-    const chosen = await inPage(tabId, 'chooseVariants');
-    if (chosen?.variants) await sleep(1500);
-    const clickTs = Date.now();
-    const added = await inPage(tabId, 'addToCart');
-    if (!added?.ok) {
-      fail('add_to_cart', added?.reason || 'No encontré el botón para agregar al carrito. Agregalo a mano.');
-      throw new Error('no se pudo agregar al carrito');
-    }
-    await waitForLoad(tabId, { fromUrl: url, settle: 4000 });
-    const after = await inPage(tabId, 'cartState');
-    const cartChanged = after && before && (after.count !== before.count || (after.drawer && !before.drawer));
-    const cartRequest = (api.getSession(tabId)?.cartRequests || []).some(ts => ts >= clickTs - 500);
-    if (!cartChanged && !cartRequest && !hitSince(clickTs, ['add_to_cart']) && !/cart|carrito|checkout/i.test(await currentUrl(tabId))) {
-      fail('add_to_cart', `Toqué "${added.label}", pero no pude confirmar que el producto se agregó. Agregalo a mano.`);
-      throw new Error('no se confirmó el agregado al carrito');
-    }
-    ok('add_to_cart', `Clic en "${added.label}"${chosen?.variants ? ` (con ${chosen.variants} variante/s elegida/s)` : ''}.`);
-    check();
-
-    // 6. Carrito. El aviso de "producto agregado" no es el carrito: tiene que verse el botón para iniciar la compra.
-    step('cart', 'Abriendo el carrito…');
-    url = await currentUrl(tabId);
-    let cart = await inPage(tabId, 'openCart');
-    let cartPage = '';
-    if (cart?.navigates) {
-      const tries = [cart.href, origin + '/comprar/', origin + '/cart', origin + '/carrito'].filter((h, i, arr) => h && arr.indexOf(h) === i);
-      for (const href of tries) {
-        await openAndWait(tabId, href, 2500);
-        if ((await inPage(tabId, 'cartState'))?.checkout) { cartPage = href; break; }
+      const label = DEVICES[device].label;
+      api.setDeviceRun(tabId, device, { steps: {}, status: 'running', startedAt: Date.now(), stoppedAt: '', reason: '' });
+      api.setJourney(tabId, { running: true, device, currentStep: '', message: `${label}: preparando…` });
+      if (opts.freshVisitor !== false) await clearSite(origin);
+      const em = await startDevice(tabId, device);
+      // Cada paso, hecho o no, deja su captura en el dispositivo que se está recorriendo.
+      const shot = id => em.shot().then(img => { if (img) api.saveShot(tabId, device, id, img); else api.addLog(tabId, `• [${label}] sin captura de ${id}: ${em.lastShotError}`); });
+      const step = (id, message) => api.setJourney(tabId, { running: true, device, currentStep: id, message: `${label}: ${message}` });
+      // Se espera la captura (hasta 5 s) antes de seguir: si la página navega en el medio, se pierde.
+      const ok = (id, note) => { api.markStep(tabId, id, 'ok', note, device); api.addLog(tabId, `✔ [${label}] ${note}`); return Promise.race([shot(id), sleep(5000)]); };
+      const fail = (id, note) => { api.markStep(tabId, id, 'fail', note, device); api.addLog(tabId, `✖ [${label}] ${note}`); return Promise.race([shot(id), sleep(5000)]); };
+      let outcome = { status: 'done' };
+      try {
+        profile = await walkOnce(tabId, api, { origin, check, step, ok, fail, hitSince, first: i === 0 });
+      } catch (error) {
+        if (job.cancelled) outcome = { status: 'stopped', reason: 'lo frenó quien revisa' };
+        else outcome = { status: 'cut', stoppedAt: api.getSession(tabId)?.journey?.currentStep || '', reason: error.message };
+      } finally {
+        const extra = await em.stop();
+        api.setDeviceRun(tabId, device, { ...outcome, ...extra, finishedAt: Date.now() });
       }
-      if (cartPage) ok('cart', 'Página del carrito abierta.');
-      else fail('cart', 'No encontré el carrito con el botón para iniciar la compra. Abrilo a mano.');
-    } else if (cart?.ok) {
-      await sleep(1500);
-      ok('cart', cart.note || 'Carrito abierto.');
-    } else fail('cart', 'No encontré el carrito. Abrilo a mano.');
-    check();
-
-    // 7. Inicio del checkout
-    step('checkout', 'Iniciando el checkout…');
-    url = await currentUrl(tabId);
-    const checkoutTs = Date.now();
-    let started = await inPage(tabId, 'beginCheckout');
-    if (!started?.ok) {
-      // El carrito lateral puede tardar en abrir, o lo abierto era solo el aviso: se prueba desde la página del carrito.
-      await sleep(2000);
-      started = await inPage(tabId, 'beginCheckout');
-      if (!started?.ok && !cartPage) {
-        for (const href of [origin + '/comprar/', origin + '/cart', origin + '/carrito']) {
-          await openAndWait(tabId, href, 2500);
-          if ((await inPage(tabId, 'cartState'))?.checkout) { cartPage = href; break; }
-        }
-        url = await currentUrl(tabId);
-        if (cartPage) started = await inPage(tabId, 'beginCheckout');
-      }
+      check();
     }
-    let inCheckout = false;
-    if (started?.ok) {
-      await waitForLoad(tabId, { fromUrl: url, settle: 5000 });
-      const now = await currentUrl(tabId);
-      inCheckout = now !== url || hitSince(checkoutTs, ['begin_checkout']);
-      if (inCheckout) ok('checkout', `Clic en "${started.label}".`);
-      else fail('checkout', `Toqué "${started.label}", pero no se abrió el checkout. Probalo a mano.`);
-    } else fail('checkout', 'No encontré el botón para iniciar la compra. Tocalo a mano.');
-    check();
-
-    // 7b. Checkout de prueba: envío y pago con datos de prueba, hasta donde se pueda sin pagar.
-    const opts = api.getSession(tabId)?.options || {};
-    if (inCheckout && opts.checkoutTest !== false) await walkCheckout(tabId, api, { check, step, ok, fail, hitSince, purchase: !!opts.purchaseTest });
-    check();
-
-    // 8. Quitar del carrito (remove_from_cart). Va al final para no vaciar el carrito antes del checkout.
-    step('remove', 'Quitando el producto del carrito…');
-    const openCartAgain = async () => {
-      await openAndWait(tabId, cartPage || origin + '/', 2500);
-      if (!cartPage) {
-        const again = await inPage(tabId, 'openCart');
-        if (again?.navigates) await openAndWait(tabId, again.href || origin + '/comprar/', 2500);
-        else await sleep(2000);
-      }
-    };
-    await openCartAgain();
-    let removed = await inPage(tabId, 'removeItem', 'check');
-    if (!removed?.ok) {
-      // Algunas tiendas vacían el carrito al entrar al checkout: se vuelve a agregar el producto.
-      step('remove', 'El carrito quedó vacío después del checkout: vuelvo a agregar el producto…');
-      await openAndWait(tabId, productUrl, 2500);
-      const again = await inPage(tabId, 'chooseVariants');
-      if (again?.variants) await sleep(1500);
-      const readd = await inPage(tabId, 'addToCart');
-      if (readd?.ok) { await sleep(4000); api.addLog(tabId, '• Se volvió a agregar el producto para probar quitarlo.'); }
-      await openCartAgain();
-    }
-    const beforeRemove = await inPage(tabId, 'cartState');
-    const removeTs = Date.now();
-    url = await currentUrl(tabId);
-    removed = await inPage(tabId, 'removeItem');
-    if (removed?.ok) {
-      await waitForLoad(tabId, { fromUrl: url, settle: 3500 });
-      const afterRemove = await inPage(tabId, 'cartState');
-      const confirmed = hitSince(removeTs, ['remove_from_cart']) || (api.getSession(tabId)?.cartRequests || []).some(ts => ts >= removeTs - 500) || (afterRemove && beforeRemove && afterRemove.count !== beforeRemove.count);
-      if (confirmed) ok('remove', `Producto quitado del carrito (${removed.how}).`);
-      else fail('remove', 'Toqué quitar, pero no pude confirmar que se quitó. Probalo a mano.');
-    } else fail('remove', 'No encontré el botón para quitar el producto. Probalo a mano.');
-
-    api.setJourney(tabId, { running: false, currentStep: '', message: 'Recorrido terminado. Revisá los pasos opcionales si querés sumar más eventos.' });
+    const runs = api.getSession(tabId)?.devices || {};
+    const cut = devices.filter(d => runs[d]?.status === 'cut').map(d => DEVICES[d].label.toLowerCase());
+    const end = profile === 'leads' ? 'No se envió ningún formulario.' : 'Revisá los pasos opcionales si querés sumar más eventos.';
+    api.setJourney(tabId, { running: false, device: '', currentStep: '', message: cut.length
+      ? `Recorrido terminado. En ${cut.join(' y ')} quedaron pasos para hacer a mano: los eventos se siguen registrando.`
+      : `Recorrido terminado. ${end}` });
   } catch (error) {
-    api.setJourney(tabId, { running: false, currentStep: '', message: `Recorrido detenido: ${error.message}. Podés seguir a mano: los eventos se siguen registrando.` });
+    api.setJourney(tabId, { running: false, device: '', currentStep: '', message: `Recorrido detenido: ${error.message}. Podés seguir a mano: los eventos se siguen registrando.` });
   } finally {
     running.delete(tabId);
   }
+}
+
+// Un recorrido completo en el dispositivo que está simulado. Devuelve el tipo de sitio.
+async function walkOnce(tabId, api, { origin, check, step, ok, fail, hitSince, first }) {
+  // 1. Home
+  step('home', 'Abriendo la home…');
+  await chrome.tabs.update(tabId, { url: origin + '/' });
+  await waitForLoad(tabId);
+  await ok('home', 'Home abierta.');
+  check();
+
+  let home = await inPage(tabId, 'scan');
+  let gateDone = null;
+  // Sitios que piden localidad antes de mostrar algo (ej.: servicios por zona).
+  if (home && !home.shop && !home.leads) {
+    const u = await currentUrl(tabId);
+    gateDone = await inPage(tabId, 'gate');
+    if (gateDone?.ok) {
+      await waitForLoad(tabId, { fromUrl: u, settle: 3000 });
+      home = await inPage(tabId, 'scan');
+    }
+  }
+  const platform = home?.platform || '';
+  if (platform) api.setJourney(tabId, { platform });
+  let profile = api.getSession(tabId)?.profile;
+  if (!profile && !first) profile = 'ecommerce';
+  if (!profile) {
+    profile = home?.profile || 'ecommerce';
+    api.setProfile(tabId, profile, true);
+  }
+  if (profile === 'leads') {
+    let leadsError = null;
+    await runLeads(tabId, api, { origin, check, step, ok, fail, hitSince, gateDone }).catch(error => { leadsError = error; });
+    if (leadsError && /frenó/.test(leadsError.message)) throw leadsError;
+    if (first) await runFormMap(tabId, api, { origin, check, step, ok, fail });
+    if (leadsError) throw leadsError;
+    return 'leads';
+  }
+
+  // Banner de promoción (select_promotion). Después se vuelve a la home.
+  step('promo', 'Tocando un banner de la home…');
+  let url = await currentUrl(tabId);
+  const promo = await inPage(tabId, 'clickBanner');
+  if (promo?.ok) {
+    await waitForLoad(tabId, { fromUrl: url, settle: 2500 });
+    await ok('promo', `Clic en un banner de la home${promo.label ? ` ("${promo.label}")` : ''}.`);
+    await chrome.tabs.update(tabId, { url: origin + '/' });
+    await waitForLoad(tabId, { settle: 2000 });
+  } else api.markStep(tabId, 'promo', 'skip', 'No encontré banners con link en la home.');
+  check();
+
+  // 2. Búsqueda
+  step('search', 'Probando el buscador…');
+  url = await currentUrl(tabId);
+  const searched = await inPage(tabId, 'search', home?.searchTerm || 'a');
+  let searchGrid = null, searchUrl = '';
+  if (searched?.ok) {
+    await waitForLoad(tabId, { fromUrl: url });
+    searchUrl = await currentUrl(tabId);
+    searchGrid = await inPage(tabId, 'countProducts');
+    await ok('search', `Búsqueda de "${searched.term}".`);
+  } else await fail('search', 'No encontré el buscador. Probalo a mano si el sitio tiene uno.');
+  check();
+
+  // 3. Categoría: solo vale si es un listado con productos.
+  step('listing', 'Buscando una categoría con productos…');
+  if ((await currentUrl(tabId)) !== origin + '/') {
+    await chrome.tabs.update(tabId, { url: origin + '/' });
+    await waitForLoad(tabId, { settle: 2000 });
+  }
+  const candidates = (await inPage(tabId, 'listingCandidates')) || [];
+  let listing = null;
+  const skipped = [];
+  for (const [i, cand] of candidates.slice(0, 6).entries()) {
+    check();
+    url = await currentUrl(tabId);
+    // El primer intento es con clic (como un usuario); los siguientes, abriendo la dirección.
+    const clicked = i === 0 ? await inPage(tabId, 'clickHref', cand.href) : null;
+    if (!clicked?.ok) await chrome.tabs.update(tabId, { url: cand.href });
+    await waitForLoad(tabId, { fromUrl: url, settle: 2500 });
+    const grid = await inPage(tabId, 'countProducts');
+    if (grid?.count >= 2) { listing = { ...cand, count: grid.count }; break; }
+    skipped.push(cand.label || cand.href);
+  }
+  if (!listing && searched?.ok && searchGrid?.count >= 2) {
+    await chrome.tabs.update(tabId, { url: searchUrl });
+    await waitForLoad(tabId, { settle: 2500 });
+    listing = { label: `resultados de búsqueda (${searchGrid.count} productos)`, search: true };
+  }
+  if (listing) {
+    const extra = skipped.length ? ` Descarté por no tener productos: ${skipped.join(', ')}.` : '';
+    if (listing.search) await fail('listing', `No encontré una categoría con productos; sigo desde los resultados de búsqueda.${extra}`);
+    else await ok('listing', `Categoría: ${listing.label || listing.href} (${listing.count} productos).${extra}`);
+  } else {
+    await fail('listing', 'No encontré una categoría con productos. Entrá a una a mano.');
+    await chrome.tabs.update(tabId, { url: origin + '/' });
+    await waitForLoad(tabId, { settle: 2000 });
+  }
+  check();
+
+  // 4. Producto (con clic desde el listado, para que se dispare select_item)
+  step('product', 'Abriendo un producto…');
+  url = await currentUrl(tabId);
+  const product = await inPage(tabId, 'clickProduct');
+  if (!product?.ok) {
+    await fail('product', 'No encontré un producto para abrir. Abrí uno a mano y seguí desde ahí.');
+    throw new Error('falta un producto para seguir');
+  }
+  await waitForLoad(tabId, { fromUrl: url });
+  const detail = await inPage(tabId, 'productPage');
+  if (!detail?.ok && !hitSince(product.ts, ['view_item'])) {
+    await fail('product', `Abrí "${product.label}", pero no parece una página de producto (no tiene botón de compra).`);
+    throw new Error('no se llegó a una página de producto');
+  }
+  await ok('product', `Producto: ${product.label || product.href}.`);
+  const productUrl = await currentUrl(tabId);
+  check();
+
+  // 5. Agregar al carrito: se confirma con el evento, el contador o el carrito abierto.
+  step('add_to_cart', 'Agregando al carrito…');
+  url = await currentUrl(tabId);
+  const before = await inPage(tabId, 'cartState');
+  const chosen = await inPage(tabId, 'chooseVariants');
+  if (chosen?.variants) await sleep(1500);
+  const clickTs = Date.now();
+  const added = await inPage(tabId, 'addToCart');
+  if (!added?.ok) {
+    await fail('add_to_cart', added?.reason || 'No encontré el botón para agregar al carrito. Agregalo a mano.');
+    throw new Error('no se pudo agregar al carrito');
+  }
+  await waitForLoad(tabId, { fromUrl: url, settle: 4000 });
+  const after = await inPage(tabId, 'cartState');
+  const cartChanged = after && before && (after.count !== before.count || (after.drawer && !before.drawer));
+  const cartRequest = (api.getSession(tabId)?.cartRequests || []).some(ts => ts >= clickTs - 500);
+  if (!cartChanged && !cartRequest && !hitSince(clickTs, ['add_to_cart']) && !/cart|carrito|checkout/i.test(await currentUrl(tabId))) {
+    await fail('add_to_cart', `Toqué "${added.label}", pero no pude confirmar que el producto se agregó. Agregalo a mano.`);
+    throw new Error('no se confirmó el agregado al carrito');
+  }
+  await ok('add_to_cart', `Clic en "${added.label}"${chosen?.variants ? ` (con ${chosen.variants} variante/s elegida/s)` : ''}.`);
+  check();
+
+  // 6. Carrito. El aviso de "producto agregado" no es el carrito: tiene que verse el botón para iniciar la compra.
+  step('cart', 'Abriendo el carrito…');
+  url = await currentUrl(tabId);
+  let cart = await inPage(tabId, 'openCart');
+  let cartPage = '';
+  if (cart?.navigates) {
+    const tries = [cart.href, origin + '/comprar/', origin + '/cart', origin + '/carrito'].filter((h, i, arr) => h && arr.indexOf(h) === i);
+    for (const href of tries) {
+      await openAndWait(tabId, href, 2500);
+      if ((await inPage(tabId, 'cartState'))?.checkout) { cartPage = href; break; }
+    }
+    if (cartPage) await ok('cart', 'Página del carrito abierta.');
+    else await fail('cart', 'No encontré el carrito con el botón para iniciar la compra. Abrilo a mano.');
+  } else if (cart?.ok) {
+    await sleep(1500);
+    await ok('cart', cart.note || 'Carrito abierto.');
+  } else await fail('cart', 'No encontré el carrito. Abrilo a mano.');
+  check();
+
+  // 7. Inicio del checkout
+  step('checkout', 'Iniciando el checkout…');
+  url = await currentUrl(tabId);
+  const checkoutTs = Date.now();
+  let started = await inPage(tabId, 'beginCheckout');
+  if (!started?.ok) {
+    // El carrito lateral puede tardar en abrir, o lo abierto era solo el aviso: se prueba desde la página del carrito.
+    await sleep(2000);
+    started = await inPage(tabId, 'beginCheckout');
+    if (!started?.ok && !cartPage) {
+      for (const href of [origin + '/comprar/', origin + '/cart', origin + '/carrito']) {
+        await openAndWait(tabId, href, 2500);
+        if ((await inPage(tabId, 'cartState'))?.checkout) { cartPage = href; break; }
+      }
+      url = await currentUrl(tabId);
+      if (cartPage) started = await inPage(tabId, 'beginCheckout');
+    }
+  }
+  let inCheckout = false;
+  if (started?.ok) {
+    await waitForLoad(tabId, { fromUrl: url, settle: 5000 });
+    const now = await currentUrl(tabId);
+    inCheckout = now !== url || hitSince(checkoutTs, ['begin_checkout']);
+    if (inCheckout) await ok('checkout', `Clic en "${started.label}".`);
+    else await fail('checkout', `Toqué "${started.label}", pero no se abrió el checkout. Probalo a mano.`);
+  } else await fail('checkout', 'No encontré el botón para iniciar la compra. Tocalo a mano.');
+  check();
+
+  // 7b. Checkout de prueba: envío y pago con datos de prueba, hasta donde se pueda sin pagar.
+  const opts = api.getSession(tabId)?.options || {};
+  if (inCheckout && opts.checkoutTest === true) await walkCheckout(tabId, api, { check, step, ok, fail, hitSince, purchase: !!opts.purchaseTest });
+  check();
+
+  // 8. Quitar del carrito (remove_from_cart). Va al final para no vaciar el carrito antes del checkout.
+  step('remove', 'Quitando el producto del carrito…');
+  const openCartAgain = async () => {
+    await openAndWait(tabId, cartPage || origin + '/', 2500);
+    if (!cartPage) {
+      const again = await inPage(tabId, 'openCart');
+      if (again?.navigates) await openAndWait(tabId, again.href || origin + '/comprar/', 2500);
+      else await sleep(2000);
+    }
+  };
+  await openCartAgain();
+  let removed = await inPage(tabId, 'removeItem', 'check');
+  if (!removed?.ok) {
+    // Algunas tiendas vacían el carrito al entrar al checkout: se vuelve a agregar el producto.
+    step('remove', 'El carrito quedó vacío después del checkout: vuelvo a agregar el producto…');
+    await openAndWait(tabId, productUrl, 2500);
+    const again = await inPage(tabId, 'chooseVariants');
+    if (again?.variants) await sleep(1500);
+    const readd = await inPage(tabId, 'addToCart');
+    if (readd?.ok) { await sleep(4000); api.addLog(tabId, '• Se volvió a agregar el producto para probar quitarlo.'); }
+    await openCartAgain();
+  }
+  const beforeRemove = await inPage(tabId, 'cartState');
+  const removeTs = Date.now();
+  url = await currentUrl(tabId);
+  removed = await inPage(tabId, 'removeItem');
+  if (removed?.ok) {
+    await waitForLoad(tabId, { fromUrl: url, settle: 3500 });
+    const afterRemove = await inPage(tabId, 'cartState');
+    const confirmed = hitSince(removeTs, ['remove_from_cart']) || (api.getSession(tabId)?.cartRequests || []).some(ts => ts >= removeTs - 500) || (afterRemove && beforeRemove && afterRemove.count !== beforeRemove.count);
+    if (confirmed) await ok('remove', `Producto quitado del carrito (${removed.how}).`);
+    else await fail('remove', 'Toqué quitar, pero no pude confirmar que se quitó. Probalo a mano.');
+  } else await fail('remove', 'No encontré el botón para quitar el producto. Probalo a mano.');
+
+  return 'ecommerce';
 }
 
 // Recorrido para sitios de leads y contratación: localidad, planes, clic en contratar y
@@ -310,10 +346,10 @@ async function runLeads(tabId, api, { check, step, ok, fail, hitSince, gateDone 
   step('gate', 'Revisando si pide localidad…');
   url = await currentUrl(tabId);
   const gate = gateDone?.ok ? gateDone : await inPage(tabId, 'gate');
-  if (gateDone?.ok) ok('gate', `Localidad elegida: ${gate.label}.`);
+  if (gateDone?.ok) await ok('gate', `Localidad elegida: ${gate.label}.`);
   else if (gate?.ok) {
     await waitForLoad(tabId, { fromUrl: url, settle: 3000 });
-    ok('gate', `Localidad elegida: ${gate.label}.`);
+    await ok('gate', `Localidad elegida: ${gate.label}.`);
   } else api.markStep(tabId, 'gate', 'skip', 'El sitio no pidió elegir localidad.');
   check();
 
@@ -331,8 +367,8 @@ async function runLeads(tabId, api, { check, step, ok, fail, hitSince, gateDone 
       if (scan?.ctas >= 1 && scan?.prices >= 1) break;
     }
   }
-  if (scan?.ctas >= 1) ok('plans', `Planes en ${new URL(await currentUrl(tabId)).pathname} (${scan.ctas} botones para contratar).`);
-  else { fail('plans', 'No encontré una página con planes y botones para contratar. Abrila a mano.'); throw new Error('faltan los planes'); }
+  if (scan?.ctas >= 1) await ok('plans', `Planes en ${new URL(await currentUrl(tabId)).pathname} (${scan.ctas} botones para contratar).`);
+  else { await fail('plans', 'No encontré una página con planes y botones para contratar. Abrila a mano.'); throw new Error('faltan los planes'); }
   check();
 
   // WhatsApp o teléfono: se toca el botón pero se frena la apertura de la conversación.
@@ -345,7 +381,7 @@ async function runLeads(tabId, api, { check, step, ok, fail, hitSince, gateDone 
     await chrome.tabs.update(tabId, { url: beforeContact });
     await waitForLoad(tabId, { settle: 2500 });
   }
-  if (contact?.ok) ok('contact', `Clic en ${contact.kind} (${contact.place}${contact.hidden ? ', sin poder abrir el menú' : ''}), sin abrir la conversación.`);
+  if (contact?.ok) await ok('contact', `Clic en ${contact.kind} (${contact.place}${contact.hidden ? ', sin poder abrir el menú' : ''}), sin abrir la conversación.`);
   else api.markStep(tabId, 'contact', 'pending', 'No hay WhatsApp ni teléfono en esta página: se busca en el resto del sitio.');
   check();
 
@@ -353,16 +389,16 @@ async function runLeads(tabId, api, { check, step, ok, fail, hitSince, gateDone 
   step('cta', 'Tocando "Contratar"…');
   url = await currentUrl(tabId);
   const cta = await inPage(tabId, 'clickCta');
-  if (!cta?.ok) { fail('cta', 'No encontré el botón para contratar. Tocalo a mano.'); throw new Error('falta el botón para contratar'); }
+  if (!cta?.ok) { await fail('cta', 'No encontré el botón para contratar. Tocalo a mano.'); throw new Error('falta el botón para contratar'); }
   await waitForLoad(tabId, { fromUrl: url, settle: 3500 });
-  ok('cta', `Clic en "${cta.label}".`);
+  await ok('cta', `Clic en "${cta.label}".`);
   check();
 
   // Formulario abierto, sin enviar.
   step('form', 'Revisando el formulario…');
   const form = await inPage(tabId, 'formCheck');
-  if (form?.ok) ok('form', `Formulario abierto en ${new URL(await currentUrl(tabId)).host}${new URL(await currentUrl(tabId)).pathname}. No se envió.`);
-  else { fail('form', 'No encontré un formulario después del clic. Abrilo a mano.'); return; }
+  if (form?.ok) await ok('form', `Formulario abierto en ${new URL(await currentUrl(tabId)).host}${new URL(await currentUrl(tabId)).pathname}. No se envió.`);
+  else { await fail('form', 'No encontré un formulario después del clic. Abrilo a mano.'); return; }
 
   if (api.getSession(tabId)?.options?.typeInForms) {
     step('form_interact', 'Escribiendo en un campo, sin enviar…');
@@ -370,8 +406,8 @@ async function runLeads(tabId, api, { check, step, ok, fail, hitSince, gateDone 
     let touched = await inPage(tabId, 'touchForm');
     if (touched?.expanded) { await sleep(1200); touched = await inPage(tabId, 'touchForm', 'retry'); }
     await sleep(3000);
-    if (touched?.ok) ok('form_interact', `${touched.choice ? 'Se eligió la opción' : 'Se escribió y borró en'} "${touched.label}". No se envió.${hitSince(ts, ['form_start']) ? '' : ' No apareció form_start.'}`);
-    else fail('form_interact', 'No encontré un campo para escribir. Probalo a mano.');
+    if (touched?.ok) await ok('form_interact', `${touched.choice ? 'Se eligió la opción' : 'Se escribió y borró en'} "${touched.label}". No se envió.${hitSince(ts, ['form_start']) ? '' : ' No apareció form_start.'}`);
+    else await fail('form_interact', 'No encontré un campo para escribir. Probalo a mano.');
   }
 }
 
@@ -462,7 +498,7 @@ async function runFormMap(tabId, api, { origin, check, step, ok, fail }) {
       const evs = [...new Set([...(cur?.hits || []), ...(cur?.dl || [])].filter(h => (h.ts || 0) >= ts - 200).map(h => h.name).filter(n => !/^(gtm\.|page_view$|user_engagement$|scroll$)/.test(n)))];
       if (r?.ok) {
         tested.push({ ...target, events: evs });
-        ok('contact', `Clic en ${r.kind} (${r.place}) en ${new URL(page).host}${new URL(page).pathname}, sin abrir la conversación.${evs.length ? ` Llegó: ${evs.join(', ')}.` : ' No llegó ningún evento.'}`);
+        await ok('contact', `Clic en ${r.kind} (${r.place}) en ${new URL(page).host}${new URL(page).pathname}, sin abrir la conversación.${evs.length ? ` Llegó: ${evs.join(', ')}.` : ' No llegó ningún evento.'}`);
       }
     }
   }
@@ -472,12 +508,12 @@ async function runFormMap(tabId, api, { origin, check, step, ok, fail }) {
   if (sent.length) {
     const since = Math.min(...sent.map(f => f.walk.submittedAt));
     api.setTest(tabId, { active: false, since, finishedAt: Date.now(), auto: true });
-    ok('submit', `Se envi${sent.length === 1 ? 'ó 1 formulario' : `aron ${sent.length} formularios`} con datos de prueba ("Prueba Diagnóstico").`);
+    await ok('submit', `Se envi${sent.length === 1 ? 'ó 1 formulario' : `aron ${sent.length} formularios`} con datos de prueba ("Prueba Diagnóstico").`);
   }
   if (forms.length) {
     const multi = forms.filter(f => f.totalSteps > 1);
     const walked = forms.filter(f => f.walk && f.walk.steps.length > 1);
-    ok('forms', `${forms.length} formulario(s) encontrados${multi.length ? `, ${multi.length} con varios pasos` : ''}. ${walked.length ? `Se avanzaron ${walked.length} con datos de prueba.` : 'No se completó ninguno.'}`);
+    await ok('forms', `${forms.length} formulario(s) encontrados${multi.length ? `, ${multi.length} con varios pasos` : ''}. ${walked.length ? `Se avanzaron ${walked.length} con datos de prueba.` : 'No se completó ninguno.'}`);
   } else api.markStep(tabId, 'forms', 'skip', 'No encontré formularios en el sitio.');
 }
 
@@ -537,14 +573,14 @@ async function walkCheckout(tabId, api, { check, step, ok, fail, hitSince, purch
     url = await currentUrl(tabId);
     await settleAfterClick(tabId, url);
     // Un paso se da por hecho cuando se eligió la opción y se pudo seguir con un botón que no es el de compra.
-    if (chosen.shipping && !done.shipping) { done.shipping = true; ok('shipping', `Envío elegido: ${chosen.shipping}. Datos de prueba, sin pagar.`); }
-    if (chosen.payment && !done.payment && !st.final) { done.payment = true; ok('payment', `Medio de pago elegido: ${chosen.payment}, sin pagar.`); }
+    if (chosen.shipping && !done.shipping) { done.shipping = true; await ok('shipping', `Envío elegido: ${chosen.shipping}. Datos de prueba, sin pagar.`); }
+    if (chosen.payment && !done.payment && !st.final) { done.payment = true; await ok('payment', `Medio de pago elegido: ${chosen.payment}, sin pagar.`); }
     if (st.final) {
-      if (chosen.payment && !done.payment) { done.payment = true; ok('payment', `Medio de pago elegido: ${chosen.payment}.`); }
+      if (chosen.payment && !done.payment) { done.payment = true; await ok('payment', `Medio de pago elegido: ${chosen.payment}.`); }
       const now = await currentUrl(tabId);
       const bought = hitSince(picked.payment || Date.now() - 60000, ['purchase']) || /gracias|success|confirmad|order-?received|thank/i.test(now);
-      if (bought) ok('purchase', `Compra de prueba hecha con "${st.button}". Pedí que la cancelen en el panel de la tienda.`);
-      else fail('purchase', `Toqué "${st.button}", pero no pude confirmar que se hizo la compra.`);
+      if (bought) await ok('purchase', `Compra de prueba hecha con "${st.button}". Pedí que la cancelen en el panel de la tienda.`);
+      else await fail('purchase', `Toqué "${st.button}", pero no pude confirmar que se hizo la compra.`);
       stop = '';
       break;
     }
@@ -553,12 +589,12 @@ async function walkCheckout(tabId, api, { check, step, ok, fail, hitSince, purch
   }
   // Pasos elegidos pero que no se pudieron confirmar con un avance.
   if (chosen.payment && !done.payment) {
-    if (hitSince(picked.payment, ['add_payment_info'])) { done.payment = true; ok('payment', `Medio de pago elegido: ${chosen.payment}, sin pagar.`); }
-    else fail('payment', `Elegí ${chosen.payment} y no llegó add_payment_info. El botón siguiente puede generar el pedido, así que frené antes (activá la compra de prueba para seguir).`);
+    if (hitSince(picked.payment, ['add_payment_info'])) { done.payment = true; await ok('payment', `Medio de pago elegido: ${chosen.payment}, sin pagar.`); }
+    else await fail('payment', `Elegí ${chosen.payment} y no llegó add_payment_info. El botón siguiente puede generar el pedido, así que frené antes (activá la compra de prueba para seguir).`);
   }
-  if (!done.shipping && chosen.shipping && hitSince(picked.shipping, ['add_shipping_info'])) { done.shipping = true; ok('shipping', `Envío elegido: ${chosen.shipping}. Datos de prueba, sin pagar.`); }
-  if (!done.shipping) fail('shipping', chosen.shipping ? `Elegí ${chosen.shipping}, pero el checkout no avanzó.` : `No llegué a elegir un envío. ${CHECKOUT_STOP[stop] || ''}`.trim());
-  if (!chosen.payment) fail('payment', `No llegué al paso de pago. ${CHECKOUT_STOP[stop] || ''}`.trim());
+  if (!done.shipping && chosen.shipping && hitSince(picked.shipping, ['add_shipping_info'])) { done.shipping = true; await ok('shipping', `Envío elegido: ${chosen.shipping}. Datos de prueba, sin pagar.`); }
+  if (!done.shipping) await fail('shipping', chosen.shipping ? `Elegí ${chosen.shipping}, pero el checkout no avanzó.` : `No llegué a elegir un envío. ${CHECKOUT_STOP[stop] || ''}`.trim());
+  if (!chosen.payment) await fail('payment', `No llegué al paso de pago. ${CHECKOUT_STOP[stop] || ''}`.trim());
   if (stop) api.addLog(tabId, `• Checkout: ${CHECKOUT_STOP[stop]}`);
 }
 

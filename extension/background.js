@@ -57,7 +57,8 @@ function newSession(tab) {
     startedAt: Date.now(), origin, startUrl: tab.url || '',
     hits: [], dl: [], gtmIds: [], gaIds: [], gtmUrls: {}, gtm: {},
     covered: [], steps: {}, journey: { running: false, message: '' }, log: [],
-    profile: null, profileAuto: false, options: { typeInForms: false, advanceForms: true, submitForms: false, checkoutTest: true, purchaseTest: false }, uaIds: [], cartRequests: []
+    profile: null, profileAuto: false, options: { typeInForms: false, advanceForms: true, submitForms: false, checkoutTest: false, purchaseTest: false, devices: 'ambos', freshVisitor: true },
+    uaIds: [], cartRequests: [], devices: {}
   };
 }
 
@@ -73,13 +74,42 @@ export function addLog(tabId, text) {
   persist(tabId);
 }
 
-export function markStep(tabId, step, status, note = '') {
+// Cada paso queda registrado por dispositivo. En el total, un paso hecho en un dispositivo
+// cuenta como hecho aunque en el otro se haya cortado.
+export function markStep(tabId, step, status, note = '', device = '') {
   const s = sessions.get(tabId);
   if (!s) return;
-  s.steps[step] = { status, note, ts: Date.now() };
+  if (device) {
+    const run = (s.devices ||= {})[device] ||= { steps: {} };
+    (run.steps ||= {})[step] = { status, note, ts: Date.now() };
+  }
+  const prev = s.steps[step];
+  if (!(device && prev?.status === 'ok' && status !== 'ok')) s.steps[step] = { status, note, ts: Date.now() };
   if (status === 'ok' && !s.covered.includes(step)) s.covered.push(step);
   persist(tabId);
 }
+
+export function setDeviceRun(tabId, device, patch) {
+  const s = sessions.get(tabId);
+  if (!s) return;
+  const run = (s.devices ||= {})[device] ||= { steps: {} };
+  Object.assign(run, patch);
+  persist(tabId);
+}
+
+// Las capturas se guardan aparte de la sesión: pesan y no hace falta mandarlas al panel en cada cambio.
+const shotKey = tabId => `shots:${tabId}`;
+let shotQueue = Promise.resolve();
+export function saveShot(tabId, device, step, image) {
+  shotQueue = shotQueue.then(async () => {
+    const key = shotKey(tabId);
+    const all = (await chrome.storage.local.get(key))[key] || {};
+    (all[device] ||= {})[step] = image;
+    await chrome.storage.local.set({ [key]: all });
+  }).catch(() => {});
+  return shotQueue;
+}
+const clearShots = tabId => { shotQueue = shotQueue.then(() => chrome.storage.local.remove(shotKey(tabId))).catch(() => {}); return shotQueue; };
 
 export function setJourney(tabId, journey) {
   const s = sessions.get(tabId);
@@ -217,9 +247,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     }
     const tabId = msg.tabId;
     if (msg.type === 'get') return reply({ session: sessions.get(tabId) || null });
+    if (msg.type === 'shots') { await shotQueue; return reply({ shots: (await chrome.storage.local.get(shotKey(tabId)))[shotKey(tabId)] || {} }); }
     if (msg.type === 'start') {
       const tab = await chrome.tabs.get(tabId);
       sessions.set(tabId, newSession(tab));
+      await clearShots(tabId);
       await syncContentScripts();
       persist(tabId);
       // Se recarga para medir desde la carga de la página.
@@ -229,6 +261,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (msg.type === 'reset') {
       stopJourney(tabId);
       sessions.delete(tabId);
+      await clearShots(tabId);
       await syncContentScripts();
       persist(tabId);
       return reply({ ok: true });
@@ -243,7 +276,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       return reply({ ok: true });
     }
     if (msg.type === 'auto') {
-      runJourney(tabId, { addLog, markStep, setJourney, getSession, setProfile, setForms, setTest, setContacts }).catch(error => {
+      runJourney(tabId, { addLog, markStep, setJourney, getSession, setProfile, setForms, setTest, setContacts, setDeviceRun, saveShot }).catch(error => {
         setJourney(tabId, { running: false, message: `El recorrido se detuvo: ${error.message}` });
       });
       return reply({ ok: true });
@@ -283,7 +316,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 
 chrome.tabs.onRemoved.addListener(tabId => {
   load().then(() => {
-    if (sessions.delete(tabId)) { persist(tabId); syncContentScripts(); }
+    if (sessions.delete(tabId)) { persist(tabId); syncContentScripts(); clearShots(tabId); }
   });
 });
 
