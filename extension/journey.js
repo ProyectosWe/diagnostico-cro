@@ -12,13 +12,34 @@ export function stopJourney(tabId) {
   if (job) job.cancelled = true;
 }
 
+// Estado del documento, sin esperar a que Chrome dé la página por cargada.
+async function readyState(tabId) {
+  try {
+    const [r] = await Promise.race([
+      chrome.scripting.executeScript({ target: { tabId }, func: () => document.readyState, injectImmediately: true }),
+      sleep(1500).then(() => [])
+    ]);
+    return r?.result || '';
+  } catch { return ''; }
+}
+
+// Espera a que la página cargue. Muchas tiendas nunca terminan de cargar del todo (un píxel,
+// un chat o un video que queda colgado): si la página ya se puede usar hace un rato, se sigue
+// sin esperar los 20 s enteros.
 async function waitForLoad(tabId, { timeout = 20000, settle = 3500, fromUrl = null } = {}) {
   const start = Date.now();
   await sleep(600);
+  let usableSince = 0;
   while (Date.now() - start < timeout) {
     const tab = await chrome.tabs.get(tabId).catch(() => null);
     if (!tab) throw new Error('se cerró la pestaña');
-    if (tab.status === 'complete' && (fromUrl === null || tab.url !== fromUrl || Date.now() - start > 4000)) break;
+    const moved = fromUrl === null || tab.url !== fromUrl || Date.now() - start > 4000;
+    if (tab.status === 'complete' && moved) break;
+    if (moved && Date.now() - start > 2500) {
+      const st = await readyState(tabId);
+      if (st === 'interactive' || st === 'complete') { usableSince ||= Date.now(); if (Date.now() - usableSince > 3000) break; }
+      else usableSince = 0;
+    }
     await sleep(300);
   }
   await sleep(settle);
@@ -45,9 +66,19 @@ async function openAndWait(tabId, url, settle = 3500) {
   await sleep(settle);
 }
 
+// Corre una acción dentro de la página. injectImmediately: sin eso Chrome espera a que la página
+// termine de cargar del todo, y en sitios que nunca terminan (un recurso colgado) el recorrido
+// quedaba trabado para siempre. Si la página no responde en 30 s, el paso se corta con aviso.
 async function inPage(tabId, action, arg) {
-  const [result] = await chrome.scripting.executeScript({ target: { tabId }, func: pageAction, args: [action, arg ?? null] });
-  return result?.result ?? null;
+  let timer;
+  const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('la página no respondió en 30 segundos')), 30000); });
+  try {
+    const [result] = await Promise.race([
+      chrome.scripting.executeScript({ target: { tabId }, func: pageAction, args: [action, arg ?? null], injectImmediately: true }),
+      timeout
+    ]);
+    return result?.result ?? null;
+  } finally { clearTimeout(timer); }
 }
 
 async function currentUrl(tabId) {
@@ -79,6 +110,7 @@ export async function runJourney(tabId, api) {
       api.setJourney(tabId, { running: true, device, currentStep: '', message: `${label}: preparando…` });
       if (opts.freshVisitor !== false) await clearSite(origin);
       const em = await startDevice(tabId, device);
+      if (!em.emulated) api.addLog(tabId, `• [${label}] sin simulación de dispositivo: ${em.attachError || 'Chrome no dejó conectar el depurador'}. Sigue en la vista actual.`);
       // Cada paso, hecho o no, deja su captura en el dispositivo que se está recorriendo.
       const shot = id => em.shot().then(img => { if (img) api.saveShot(tabId, device, id, img); else api.addLog(tabId, `• [${label}] sin captura de ${id}: ${em.lastShotError}`); });
       const step = (id, message) => api.setJourney(tabId, { running: true, device, currentStep: id, message: `${label}: ${message}` });
@@ -92,7 +124,7 @@ export async function runJourney(tabId, api) {
         if (job.cancelled) outcome = { status: 'stopped', reason: 'lo frenó quien revisa' };
         else outcome = { status: 'cut', stoppedAt: api.getSession(tabId)?.journey?.currentStep || '', reason: error.message };
       } finally {
-        const extra = await em.stop();
+        const extra = await Promise.race([em.stop(), sleep(8000).then(() => ({ emulated: em.emulated, attachError: 'no se pudo cerrar la simulación' }))]);
         api.setDeviceRun(tabId, device, { ...outcome, ...extra, finishedAt: Date.now() });
       }
       check();
@@ -675,7 +707,11 @@ function pageAction(action, arg) {
     // Sin patrón de URL conocido: links dentro de una tarjeta que muestra un precio.
     return all.filter(a => {
       const card = cardOf(a);
-      return card && card !== document.body && pathOf(a).length > 1 && price.test(card.innerText || '') && (card.innerText || '').length < 600;
+      // textContent no fuerza a recalcular la página (innerText sí): en sitios con miles de links
+      // y menús enormes, innerText por cada link dejaba el recorrido trabado minutos.
+      if (!card || card === document.body || pathOf(a).length < 2) return false;
+      const text = card.textContent || '';
+      return text.length < 1500 && price.test(text) && (card.innerText || '').length < 600;
     });
   };
   const inGrid = el => !!el.closest('[class*="quickshop" i], [class*="quick-shop" i], [class*="quickview" i], .js-item-product, [class*="grid-item" i], [class*="product-item" i], [class*="item-product" i]');

@@ -26,7 +26,7 @@ try {
 
   const store = await context.newPage();
   store.on('dialog', d => d.dismiss());
-  await store.goto(base + '/');
+  await store.goto(base + '/', { waitUntil: 'domcontentloaded' });
   const tabId = await worker.evaluate(async () => (await chrome.tabs.query({})).find(t => /^https?:/.test(t.url))?.id);
 
   const panel = await context.newPage();
@@ -50,6 +50,7 @@ try {
   while (Date.now() < deadline) {
     await new Promise(r => setTimeout(r, 2000));
     session = (await call({ type: 'get' })).session;
+    if (process.env.TRACE && session) console.log(`[${new Date().toISOString().slice(11, 19)}] ${session.journey.message} · log: ${session.log.slice(-1)[0]?.text || ''}`);
     if (session && !session.journey.running && session.journey.message) break;
   }
   // --google simula las API de GA4 y GTM (sin cuenta real) para probar la conexión.

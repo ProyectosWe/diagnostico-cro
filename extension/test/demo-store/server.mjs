@@ -98,9 +98,13 @@ export function startDemoStore(port = 0) {
     }
     if (url.pathname === '/cart/add') { cartCount++; res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}'); return; }
     if (url.pathname === '/gtm.js') { res.writeHead(200, { 'content-type': 'application/javascript' }).end(gtmJs); return; }
+    // DEMO_HANG=1: cada página pide una imagen que nunca responde, así la pestaña no termina de
+    // cargar nunca (pasa en tiendas reales con algún recurso colgado).
+    if (url.pathname === '/hang.png') return;
     const route = routes[url.pathname];
     if (!route) { res.writeHead(404).end('404'); return; }
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(route());
+    const html = route();
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(process.env.DEMO_HANG ? html.replace('</body>', '<img src="/hang.png" alt=""></body>') : html);
   });
   return new Promise(resolve => server.listen(port, '127.0.0.1', () => resolve({ server, hits, port: server.address().port })));
 }

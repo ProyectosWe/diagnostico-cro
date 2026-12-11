@@ -88,6 +88,7 @@ export async function startDevice(tabId, device) {
     device,
     label: d.label,
     get emulated() { return state.attached; },
+    get attachError() { return state.attachError; },
     // Captura de lo que se ve en pantalla en ese momento (JPEG liviano).
     async shot() {
       try {
