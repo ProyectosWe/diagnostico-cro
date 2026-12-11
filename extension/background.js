@@ -31,7 +31,17 @@ chrome.sidePanel?.setPanelBehavior({ openPanelOnActionClick: true }).catch(() =>
 function load() {
   if (!loaded) {
     loaded = chrome.storage.session.get('sessions').then(({ sessions: saved }) => {
-      for (const [id, s] of Object.entries(saved || {})) sessions.set(Number(id), s);
+      for (const [id, s] of Object.entries(saved || {})) {
+        // Si Chrome reinició el proceso de la extensión en medio de un recorrido, ese recorrido
+        // ya no sigue: se avisa en vez de mostrar "Recorriendo…" para siempre.
+        if (s.journey?.running) {
+          const where = s.journey.message ? ` (${s.journey.message.replace(/…$/, '')})` : '';
+          s.journey = { ...s.journey, running: false, message: `El recorrido se interrumpió${where}. Chrome cerró el proceso de la extensión. Tocá Recorrido automático para volver a empezar; los eventos ya registrados se mantienen.` };
+          s.log = [...(s.log || []), { ts: Date.now(), text: `• Recorrido interrumpido por Chrome${where}.` }];
+          for (const run of Object.values(s.devices || {})) if (run.status === 'running') Object.assign(run, { status: 'cut', reason: 'Chrome cerró el proceso de la extensión' });
+        }
+        sessions.set(Number(id), s);
+      }
     }).catch(() => {});
   }
   return loaded;
@@ -285,9 +295,12 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       return reply({ ok: true });
     }
     if (msg.type === 'auto') {
+      // Mientras corre el recorrido, una llamada liviana cada 20 s evita que Chrome dé por
+      // inactivo el proceso de la extensión y lo cierre en medio de una espera larga.
+      const keepAlive = setInterval(() => chrome.runtime.getPlatformInfo().catch(() => {}), 20000);
       runJourney(tabId, { addLog, markStep, setJourney, getSession, setProfile, setForms, setTest, setContacts, setDeviceRun, saveShot }).catch(error => {
         setJourney(tabId, { running: false, message: `El recorrido se detuvo: ${error.message}` });
-      });
+      }).finally(() => clearInterval(keepAlive));
       return reply({ ok: true });
     }
     if (msg.type === 'test') {

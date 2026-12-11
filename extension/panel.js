@@ -77,6 +77,9 @@ function render(tab) {
   $('btn-stop').hidden = !running;
   $('journey-msg').textContent = session.journey?.message || 'Hacé los pasos a mano o tocá Recorrido automático. Marcá como hecho lo que recorras vos.';
   const steps = PROFILES[profile].steps;
+  const log = (session.log || []).slice(-12);
+  $('journey-log-box').hidden = !log.length;
+  $('journey-log').innerHTML = log.map(l => `<li><span>${new Date(l.ts).toLocaleTimeString('es-AR')}</span> ${esc(l.text)}</li>`).join('');
   renderDevices();
   renderSteps(steps.filter(s => s.auto), $('steps'));
   renderSteps(steps.filter(s => !s.auto), $('steps-optional'));

@@ -84,3 +84,9 @@ code.block { display: block; word-break: break-all; padding: 8px; margin: 6px 0;
 .clarity-table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 12px; }
 .clarity-table th, .clarity-table td { text-align: right; padding: 4px 6px; border-bottom: 1px solid rgba(255,255,255,.08); }
 .clarity-table th:first-child, .clarity-table td:first-child { text-align: left; }
+
+#journey-log-box { margin-top: 6px; font-size: 12px; }
+#journey-log-box summary { cursor: pointer; color: var(--muted, #9aa); }
+.journey-log { margin: 6px 0 0; padding-left: 18px; max-height: 180px; overflow: auto; }
+.journey-log li { margin: 2px 0; }
+.journey-log span { opacity: .6; margin-right: 4px; }

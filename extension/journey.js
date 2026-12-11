@@ -113,13 +113,28 @@ export async function runJourney(tabId, api) {
       if (!em.emulated) api.addLog(tabId, `• [${label}] sin simulación de dispositivo: ${em.attachError || 'Chrome no dejó conectar el depurador'}. Sigue en la vista actual.`);
       // Cada paso, hecho o no, deja su captura en el dispositivo que se está recorriendo.
       const shot = id => em.shot().then(img => { if (img) api.saveShot(tabId, device, id, img); else api.addLog(tabId, `• [${label}] sin captura de ${id}: ${em.lastShotError}`); });
-      const step = (id, message) => api.setJourney(tabId, { running: true, device, currentStep: id, message: `${label}: ${message}` });
+      let lastMove = Date.now();
+      const run = { dead: false };
+      // Si este dispositivo se dio por trabado, lo que quede corriendo de él ya no toca nada.
+      const checkRun = () => { if (run.dead) throw new Error('dispositivo cortado'); lastMove = Date.now(); check(); };
+      const step = (id, message) => { if (run.dead) return; lastMove = Date.now(); api.setJourney(tabId, { running: true, device, currentStep: id, message: `${label}: ${message}` }); };
       // Se espera la captura (hasta 5 s) antes de seguir: si la página navega en el medio, se pierde.
-      const ok = (id, note) => { api.markStep(tabId, id, 'ok', note, device); api.addLog(tabId, `✔ [${label}] ${note}`); return Promise.race([shot(id), sleep(5000)]); };
-      const fail = (id, note) => { api.markStep(tabId, id, 'fail', note, device); api.addLog(tabId, `✖ [${label}] ${note}`); return Promise.race([shot(id), sleep(5000)]); };
+      const ok = (id, note) => { if (run.dead) return Promise.resolve(); lastMove = Date.now(); api.markStep(tabId, id, 'ok', note, device); api.addLog(tabId, `✔ [${label}] ${note}`); return Promise.race([shot(id), sleep(5000)]); };
+      const fail = (id, note) => { if (run.dead) return Promise.resolve(); lastMove = Date.now(); api.markStep(tabId, id, 'fail', note, device); api.addLog(tabId, `✖ [${label}] ${note}`); return Promise.race([shot(id), sleep(5000)]); };
       let outcome = { status: 'done' };
       try {
-        profile = await walkOnce(tabId, api, { origin, check, step, ok, fail, hitSince, first: i === 0 });
+        // Si un paso queda trabado más de 2 minutos sin avanzar, se corta ese dispositivo con
+        // aviso y se sigue con el siguiente, en vez de quedar "Recorriendo…" para siempre.
+        let watchdog;
+        const stalled = new Promise((_, reject) => {
+          watchdog = setInterval(() => {
+            if (job.cancelled) { clearInterval(watchdog); reject(new Error('lo frenó quien revisa')); }
+            else if (Date.now() - lastMove > 120000) { clearInterval(watchdog); reject(new Error('el paso quedó trabado más de 2 minutos')); }
+          }, 2000);
+        });
+        try {
+          profile = await Promise.race([walkOnce(tabId, api, { origin, check: checkRun, step, ok, fail, hitSince, first: i === 0 }), stalled]);
+        } finally { clearInterval(watchdog); run.dead = true; }
       } catch (error) {
         if (job.cancelled) outcome = { status: 'stopped', reason: 'lo frenó quien revisa' };
         else outcome = { status: 'cut', stoppedAt: api.getSession(tabId)?.journey?.currentStep || '', reason: error.message };
