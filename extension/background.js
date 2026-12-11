@@ -4,6 +4,7 @@ import * as google from './lib/google.js';
 import * as clarity from './lib/clarity.js';
 import { parseGtmContainer } from './lib/gtm.js';
 import { runJourney, stopJourney } from './journey.js';
+import { startDevice } from './lib/device.js';
 
 const MAX_ITEMS = 600;
 const sessions = new Map(); // tabId -> sesión
@@ -68,7 +69,7 @@ function newSession(tab) {
     startedAt: Date.now(), origin, startUrl: tab.url || '',
     hits: [], dl: [], gtmIds: [], gaIds: [], gtmUrls: {}, gtm: {},
     covered: [], steps: {}, journey: { running: false, message: '' }, log: [],
-    profile: null, profileAuto: false, options: { typeInForms: false, advanceForms: true, submitForms: false, checkoutTest: false, purchaseTest: false, devices: 'ambos', freshVisitor: true },
+    profile: null, profileAuto: false, options: { typeInForms: false, advanceForms: true, submitForms: false, checkoutTest: false, purchaseTest: false, devices: 'ambos', freshVisitor: false },
     uaIds: [], cartRequests: [], devices: {}, clarityIds: [], clarity: null
   };
 }
@@ -111,6 +112,38 @@ export function setDeviceRun(tabId, device, patch) {
 // Las capturas se guardan aparte de la sesión: pesan y no hace falta mandarlas al panel en cada cambio.
 const shotKey = tabId => `shots:${tabId}`;
 let shotQueue = Promise.resolve();
+// Vista simulada mientras navega una persona: tabId -> control del depurador.
+const viewers = new Map();
+async function setView(tabId, device) {
+  const s = sessions.get(tabId);
+  const prev = viewers.get(tabId);
+  if (prev) {
+    viewers.delete(tabId);
+    const extra = await prev.stop().catch(() => ({}));
+    const run = (s.devices ||= {})[prev.device] ||= { steps: {} };
+    run.jsErrors = [...new Set([...(run.jsErrors || []), ...(extra.jsErrors || [])])].slice(0, 20);
+    run.failedRequests = [...new Set([...(run.failedRequests || []), ...(extra.failedRequests || [])])].slice(0, 20);
+  }
+  if (device === 'celular') {
+    const em = await startDevice(tabId, 'celular');
+    viewers.set(tabId, em);
+    if (!em.emulated) addLog(tabId, `• No se pudo simular el celular: ${em.attachError || 'Chrome no dejó conectar el depurador'}.`);
+    else chrome.tabs.reload(tabId).catch(() => {});
+  } else if (prev) chrome.tabs.reload(tabId).catch(() => {});
+  s.view = device;
+  persist(tabId);
+}
+
+// Captura de lo que se ve ahora (con la simulación si está activa).
+async function captureNow(tabId) {
+  const em = viewers.get(tabId);
+  if (em?.emulated) return em.shot();
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    return await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 45 });
+  } catch { return null; }
+}
+
 export function saveShot(tabId, device, step, image) {
   shotQueue = shotQueue.then(async () => {
     const key = shotKey(tabId);
@@ -279,14 +312,31 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     }
     if (msg.type === 'reset') {
       stopJourney(tabId);
+      await viewers.get(tabId)?.stop().catch(() => {});
+      viewers.delete(tabId);
       sessions.delete(tabId);
       await clearShots(tabId);
       await syncContentScripts();
       persist(tabId);
       return reply({ ok: true });
     }
+    if (msg.type === 'view') {
+      // Ver el sitio como celular o computadora mientras navega una persona (sin acciones automáticas).
+      const s = sessions.get(tabId);
+      if (!s) return reply({ ok: false });
+      await setView(tabId, msg.device === 'celular' ? 'celular' : 'computadora');
+      return reply({ ok: true, view: s.view, emulated: !!viewers.get(tabId)?.emulated });
+    }
     if (msg.type === 'step') {
-      markStep(tabId, msg.step, msg.done ? 'ok' : 'pending', msg.done ? 'Marcado por quien revisa.' : '');
+      const s0 = sessions.get(tabId);
+      const device = s0?.view || 'computadora';
+      markStep(tabId, msg.step, msg.done ? 'ok' : 'pending', msg.done ? 'Marcado por quien revisa.' : '', msg.done && !s0?.journey?.running ? device : '');
+      if (msg.done && s0 && !s0.journey?.running) {
+        const run = (s0.devices ||= {})[device] ||= { steps: {} };
+        if (!run.status || run.status === 'running') Object.assign(run, { status: 'manual', emulated: device === 'computadora' || !!viewers.get(tabId)?.emulated });
+        persist(tabId);
+        captureNow(tabId).then(img => { if (img) saveShot(tabId, device, msg.step, img); });
+      }
       if (!msg.done) {
         const s = sessions.get(tabId);
         if (s) s.covered = s.covered.filter(c => c !== msg.step);
@@ -295,6 +345,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       return reply({ ok: true });
     }
     if (msg.type === 'auto') {
+      // El recorrido automático maneja su propia simulación: se apaga la de "ver como celular".
+      if (viewers.has(tabId)) { await viewers.get(tabId).stop().catch(() => {}); viewers.delete(tabId); const s = sessions.get(tabId); if (s) { s.view = 'computadora'; persist(tabId); } }
       // Mientras corre el recorrido, una llamada liviana cada 20 s evita que Chrome dé por
       // inactivo el proceso de la extensión y lo cierre en medio de una espera larga.
       const keepAlive = setInterval(() => chrome.runtime.getPlatformInfo().catch(() => {}), 20000);

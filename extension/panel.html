@@ -40,10 +40,10 @@
         </select>
       </label>
       <div class="actions">
-        <button id="btn-auto" class="accent">Recorrido automático</button>
-        <button id="btn-manual" class="secondary">Recorrer a mano</button>
+        <button id="btn-manual" class="accent">Empezar: navego yo</button>
+        <button id="btn-auto" class="secondary">Recorrido automático (beta)</button>
       </div>
-      <p class="hint">Antes de cada dispositivo borra las cookies y datos de esta tienda en tu Chrome, para entrar como un cliente nuevo. Mientras corre, Chrome muestra el aviso "comenzó a depurar este navegador": no lo canceles.</p>
+      <p class="hint">Navegá el sitio como un cliente y marcá cada paso con "Hecho": la app registra los eventos y saca una captura de ese paso. Para ver el sitio como en un celular, elegí "Celular" en "Ver como". El recorrido automático es optativo y en algunos sitios pesados puede trabarse.</p>
     </section>
 
     <section id="session" hidden>
@@ -52,7 +52,10 @@
         <div class="section-head">
           <div><p class="eyebrow">RECORRIDO</p><h2 id="journey-title">Pasos</h2></div>
           <div class="row-actions">
-            <button id="btn-run" class="accent">Recorrido automático</button>
+            <label class="field view-field">Ver como
+              <select id="view-as"><option value="computadora">Computadora</option><option value="celular">Celular</option></select>
+            </label>
+            <button id="btn-run" class="secondary">Recorrido automático (beta)</button>
             <button id="btn-stop" class="secondary" hidden>Frenar</button>
           </div>
         </div>
@@ -172,6 +175,7 @@
       <div class="actions sticky">
         <button id="btn-copy" class="accent">Copiar resumen</button>
         <button id="btn-download" class="secondary">Descargar informe</button>
+        <button id="btn-export" class="secondary" title="Archivo para importar en el panel Diagnóstico CRO">Exportar corrida</button>
         <button id="btn-reset" class="quiet">Empezar de nuevo</button>
       </div>
       <p id="toast" class="hint" role="status"></p>

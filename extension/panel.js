@@ -2,6 +2,7 @@ import { PROFILES, TIERS } from './lib/baseline.js';
 import { STATE_CLASS, ALERT_TEXT, analyze, textSummary, htmlReport } from './lib/report.js';
 import { buildInsights } from './lib/insights.js';
 import { deviceSummaries } from './lib/devices.js';
+import { buildCorrida } from './lib/export.js';
 import { METRICS as CLARITY_METRICS, formatMetric } from './lib/clarity.js';
 
 const $ = id => document.getElementById(id);
@@ -61,6 +62,8 @@ function render(tab) {
   $('submit-forms').disabled = session.options?.advanceForms === false;
   $('shop-row').hidden = profile !== 'ecommerce';
   $('checkout-test').checked = session.options?.checkoutTest === true;
+  $('view-as').value = session.view || 'computadora';
+  $('view-as').disabled = !!session.journey?.running;
   $('devices-opt').value = session.options?.devices || 'ambos';
   $('fresh-visitor').checked = session.options?.freshVisitor !== false;
   $('devices-opt').disabled = $('fresh-visitor').disabled = !!session.journey?.running;
@@ -359,6 +362,25 @@ $('btn-download').addEventListener('click', async () => {
   a.download = `diagnostico-cro-${host}-${new Date().toISOString().slice(0, 10)}.html`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+});
+
+$('view-as').addEventListener('change', async e => {
+  const res = await send({ type: 'view', device: e.target.value });
+  if (e.target.value === 'celular' && res?.ok && !res.emulated) toast('No se pudo simular el celular: Chrome no dejó conectar el depurador.');
+  else if (e.target.value === 'celular') toast('Viendo como celular. Chrome muestra el aviso de depuración: no lo canceles.');
+});
+$('btn-export').addEventListener('click', async () => {
+  if (!session || !lastResult) return;
+  const shots = (await send({ type: 'shots' }))?.shots || {};
+  const data = buildCorrida(session, lastResult, buildInsights(session, lastResult), shots, chrome.runtime.getManifest().version);
+  const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+  const a = document.createElement('a');
+  const host = session.origin.replace(/^https?:\/\//, '').replace(/[^a-z0-9.-]/gi, '_');
+  a.href = URL.createObjectURL(blob);
+  a.download = `corrida-cro-${host}-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  toast('Corrida exportada. Importala en el panel Diagnóstico CRO.');
 });
 
 let renderTimer = null;

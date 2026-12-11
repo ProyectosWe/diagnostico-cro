@@ -90,3 +90,5 @@ code.block { display: block; word-break: break-all; padding: 8px; margin: 6px 0;
 .journey-log { margin: 6px 0 0; padding-left: 18px; max-height: 180px; overflow: auto; }
 .journey-log li { margin: 2px 0; }
 .journey-log span { opacity: .6; margin-right: 4px; }
+
+.view-field{margin-top:0;min-width:120px}.row-actions{display:flex;gap:8px;align-items:end;flex-wrap:wrap}
