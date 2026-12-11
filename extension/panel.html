@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Diagnóstico de eventos GA4</title>
+  <title>Diagnóstico CRO</title>
   <link rel="stylesheet" href="panel.css">
 </head>
 <body>
-  <div class="top"><span>WE ARE</span><span>EVENTOS GA4 · GTM</span></div>
+  <div class="top"><span>WE ARE</span><span>DIAGNÓSTICO CRO</span></div>
   <main>
     <header class="head">
       <div class="mark" aria-hidden="true">✦</div>
       <div>
-        <p class="eyebrow">DIAGNÓSTICO DE EVENTOS</p>
+        <p class="eyebrow">RECORRIDO Y MEDICIÓN</p>
         <h1 id="site">Abrí una tienda</h1>
         <small id="platform"></small>
       </div>
@@ -22,7 +22,7 @@
       <h2>Cómo se usa</h2>
       <ol class="list">
         <li>Abrí la tienda en esta pestaña.</li>
-        <li>Tocá <b>Recorrido automático</b>. En una tienda, navega, agrega un producto al carrito y llega al inicio del checkout. En un sitio de contratación, elige localidad, mira los planes y abre el formulario. <b>No compra ni envía formularios.</b></li>
+        <li>Tocá <b>Recorrido automático</b>. Recorre el sitio en celular y en computadora. En una tienda, navega, agrega un producto al carrito y frena en el inicio del checkout. En un sitio de contratación, elige localidad, mira los planes y abre el formulario. <b>No compra ni envía formularios.</b></li>
         <li>Si algún paso no se puede hacer solo, te lo pide y lo hacés vos. Los eventos se registran igual.</li>
       </ol>
       <label class="field">Tipo de sitio
@@ -32,11 +32,18 @@
           <option value="leads">Leads y contratación (formularios)</option>
         </select>
       </label>
+      <label class="field">Dispositivos
+        <select id="intro-devices">
+          <option value="ambos">Celular y computadora</option>
+          <option value="celular">Solo celular</option>
+          <option value="computadora">Solo computadora</option>
+        </select>
+      </label>
       <div class="actions">
         <button id="btn-auto" class="accent">Recorrido automático</button>
         <button id="btn-manual" class="secondary">Recorrer a mano</button>
       </div>
-      <p class="hint">Al empezar, la pestaña se recarga para medir desde la carga de la página. El carrito de la tienda queda con el producto agregado.</p>
+      <p class="hint">Antes de cada dispositivo borra las cookies y datos de esta tienda en tu Chrome, para entrar como un cliente nuevo. Mientras corre, Chrome muestra el aviso "comenzó a depurar este navegador": no lo canceles.</p>
     </section>
 
     <section id="session" hidden>
@@ -57,17 +64,26 @@
             </select>
           </label>
           <small id="profile-note"></small>
+          <label class="field">Dispositivos
+            <select id="devices-opt">
+              <option value="ambos">Celular y computadora</option>
+              <option value="celular">Solo celular</option>
+              <option value="computadora">Solo computadora</option>
+            </select>
+          </label>
+          <label class="check-row"><input type="checkbox" id="fresh-visitor"> Entrar como cliente nuevo (borra cookies y datos de esta tienda antes de cada dispositivo)</label>
           <div id="type-row" hidden>
             <label class="check-row"><input type="checkbox" id="type-in-forms"> Escribir en un campo del formulario (sin enviarlo) para medir form_start</label>
             <label class="check-row"><input type="checkbox" id="advance-forms"> Avanzar los pasos de cada formulario con datos de prueba ("Prueba Diagnóstico", @example.com)</label>
             <label class="check-row"><input type="checkbox" id="submit-forms"> Enviar también el formulario: crea una solicitud de prueba real en el sistema del cliente</label>
           </div>
           <div id="shop-row" hidden>
-            <label class="check-row"><input type="checkbox" id="checkout-test"> Completar el checkout con datos de prueba (envío y medio de pago, sin tarjeta)</label>
+            <label class="check-row"><input type="checkbox" id="checkout-test"> Seguir después del inicio del checkout con datos de prueba (envío y medio de pago, sin tarjeta). Deja un carrito abandonado: solo con OK</label>
             <label class="check-row"><input type="checkbox" id="purchase-test"> Hacer también la compra de prueba: crea un pedido real en la tienda (con transferencia o efectivo)</label>
           </div>
         </div>
         <p id="journey-msg" class="hint"></p>
+        <div id="devices" class="devices"></div>
         <ul id="steps" class="steps"></ul>
         <details>
           <summary>Pasos opcionales (a mano)</summary>

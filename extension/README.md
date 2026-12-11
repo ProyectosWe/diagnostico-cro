@@ -1,32 +1,31 @@
-# WE ARE · Diagnóstico de eventos GA4 (extensión de Chrome)
+# WE ARE · Diagnóstico CRO (extensión de Chrome)
 
-Detecta qué eventos de GA4 y Google Tag Manager mide una tienda online, los compara con un parámetro base de e-commerce y alerta si faltan los importantes. Usa los mismos estados que el aplicativo de diagnóstico.
+App del proceso de CRO del Área de Proyectos. Recorre un sitio como un cliente, **en celular y en computadora**, y en la misma pasada revisa qué mide GA4 y Google Tag Manager en cada paso. Al final arma un informe con dónde se corta el recorrido, los hallazgos de medición y el anexo técnico.
+
+Parte de la extensión de eventos GA4/GTM (repo `ac0rrea/Diagnostico-de-medicion`, v0.6.0) y suma lo de la extensión de recorrido de compra (`ProyectosWe/recorrido-compra`): simulación de dispositivos, capturas por paso, errores de JavaScript y pedidos que fallan.
 
 ## Instalar (una sola vez)
 
-1. Descargar el zip `weare-eventos-ga4-vX.Y.Z.zip` y descomprimirlo en una carpeta que no se vaya a borrar.
+1. Descargar el zip `weare-diagnostico-cro-vX.Y.Z.zip` y descomprimirlo en una carpeta que no se vaya a borrar.
 2. Abrir `chrome://extensions` y activar **Modo de desarrollador** (arriba a la derecha).
 3. Tocar **Cargar descomprimida** y elegir la carpeta descomprimida.
-4. Fijar la extensión con el ícono de la pieza de rompecabezas para tenerla a mano.
+4. Fijar la extensión con el ícono de la pieza de rompecabezas.
 
-Para actualizar, reemplazar el contenido de la carpeta por el del zip nuevo y tocar el botón de recargar de la extensión en `chrome://extensions`.
+Se puede tener instalada junto a la extensión de eventos: tiene su propio ID.
 
 ## Usar
 
-1. Abrir la tienda en una pestaña y tocar el ícono de la extensión. Se abre el panel lateral.
-2. Tocar **Recorrido automático**. La extensión detecta el tipo de sitio (se puede cambiar en el panel):
-   - **E-commerce:** abre la home, toca un banner, prueba el buscador, entra a una categoría con productos (descarta las páginas de contenido), abre un producto, elige talle o variante, lo agrega al carrito, abre el carrito (el de verdad, no el aviso de "producto agregado"), toca "Iniciar compra", completa el checkout con datos de prueba (e-mail @example.com, código postal 1425, primer envío, transferencia o efectivo como pago) y al final quita el producto del carrito con el tacho o el botón "-". **Nunca completa datos de tarjeta y frena antes del botón que genera el pedido**, salvo que se active "Hacer también la compra de prueba".
-   - **Leads y contratación:** elige una localidad si el sitio la pide, busca los planes, toca WhatsApp o teléfono (sin abrir la conversación), toca "Contratar" o "Lo quiero" y abre el formulario. Si se marca la opción, escribe y borra en un campo para probar form_start. **Nunca envía el formulario.**
+1. Abrir el sitio en una pestaña y tocar el ícono. Se abre el panel lateral.
+2. Elegir los dispositivos (por defecto, celular y computadora) y tocar **Recorrido automático**.
+   - Antes de cada dispositivo borra las cookies y datos **solo de ese sitio**, para entrar como un cliente nuevo (se puede apagar).
+   - Mientras corre, Chrome muestra el aviso "comenzó a depurar este navegador". Es esperable: no tocar **Cancelar**. Si se cancela, el recorrido sigue sin simular el dispositivo.
+   - **E-commerce:** home, banner, buscador, categoría, producto, agregar al carrito, carrito e inicio del checkout, y al final quita el producto. **Por defecto frena en el inicio del checkout.** Seguir con envío y pago con datos de prueba es una opción aparte, apagada y con confirmación, porque deja un carrito abandonado y puede disparar mails de recupero. La compra de prueba es otra opción más, también apagada.
+   - **Leads y contratación:** localidad, planes, WhatsApp o teléfono, clic en contratar y formulario. El mapa de formularios se hace una sola vez (en el primer dispositivo). **Nunca envía el formulario** salvo que se active esa opción.
+3. El panel muestra el resultado de cada dispositivo: hasta dónde llegó, dónde se cortó, errores de JavaScript y pedidos fallidos.
+4. **Descargar informe** genera un HTML con el veredicto, el recorrido por dispositivo con capturas de los pasos clave, los hallazgos, los próximos pasos y el anexo técnico (eventos, etiquetas, errores y pedidos fallidos, que son internos).
+5. **Copiar resumen** deja el resultado listo para pegar en la conversación con Claude o en la corrida de Murph.
 
-   Un paso cuenta como hecho solo si hay prueba de que pasó (por ejemplo, el carrito cambió). Si no, queda para hacerlo a mano y sus eventos salen como "No verificable", no como faltantes.
-3. Si un paso no se puede hacer solo (por ejemplo, un botón poco común), el panel lo marca y se hace a mano. Los eventos se registran igual. Con **Hecho** se marca un paso recorrido a mano.
-4. **Prueba autorizada:** con autorización del cliente, tocar **Registrar compra de prueba** (o **Registrar envío de prueba** en un sitio de leads), completar la compra o el formulario en la pestaña y tocar **Terminé la prueba**. Así se verifican purchase, envío, pago y la conversión del formulario.
-5. **Descargar informe** genera un HTML para compartir con el equipo y con la marca. La primera parte explica en lenguaje simple qué se encontró: un veredicto, el recorrido por etapas con su estado, los hallazgos con por qué importan y los próximos pasos. El detalle técnico por evento queda como anexo al final.
-6. Con **Copiar resumen** se pega el resultado en la ficha del aplicativo o en Monday.
-
-También se puede elegir **Recorrer a mano** para hacer todo el recorrido sin automatización.
-
-El carrito de la tienda queda con el producto agregado. Conviene usar una ventana de Chrome sin sesiones de cliente abiertas.
+Un paso cortado no es necesariamente un problema del sitio: puede ser algo que la herramienta no supo resolver. Se confirma a mano antes de concluir. Un 403 o un "sin stock" al agregar al carrito con stock disponible suele ser la tienda bloqueando al navegador automático.
 
 ## Qué revisa
 
@@ -72,12 +71,12 @@ Combina tres fuentes:
 
 ## Privacidad
 
-La extensión solo registra mientras hay un diagnóstico abierto y solo en la pestaña donde se empezó. Los datos quedan en la memoria del navegador y se borran al cerrar la pestaña o tocar **Empezar de nuevo**. No envía nada a servidores de WE ARE ni de terceros; lo único que descarga es el contenedor GTM público de la tienda.
+La extensión solo registra mientras hay un diagnóstico abierto y solo en la pestaña donde se empezó. Los datos quedan en la memoria del navegador y se borran al cerrar la pestaña o tocar **Empezar de nuevo**. No envía nada a servidores de WE ARE ni de terceros; lo único que descarga es el contenedor GTM público de la tienda. Las capturas de cada paso quedan guardadas solo en este Chrome hasta tocar **Empezar de nuevo** o cerrar la pestaña. El recorrido no carga datos personales: hasta el inicio del checkout no escribe nada, y después solo datos de prueba.
 
 ## Desarrollo
 
 - `npm test`: pruebas de los lectores de GA4, GTM y la evaluación.
-- `node test/e2e.mjs`: carga la extensión en Chromium con Playwright y corre el recorrido contra una tienda demo local (`test/demo-store/server.mjs`). Con `--url https://sitio.com/` corre contra un sitio real y con `--type` habilita escribir en formularios.
+- `node test/e2e.mjs`: carga la extensión en Chromium con Playwright y corre el recorrido en los dos dispositivos contra una tienda demo local (`test/demo-store/server.mjs`). `--device celular|computadora` recorre uno solo y `--checkout` sigue con envío y pago. Con `--url https://sitio.com/` corre contra un sitio real y con `--type` habilita escribir en formularios.
 - `./build-zip.sh`: arma el zip para repartir en `dist/`.
 - `node test/e2e.mjs --report informe.html`: guarda el informe generado.
 
@@ -93,9 +92,11 @@ Configuración (una vez): proyecto de Google Cloud con Google Analytics Admin AP
 
 Pruebas: `node test/e2e.mjs --google` simula las API de Google.
 
-## Checkout de prueba (v0.6.0, perfil E-commerce)
+Esta app tiene un ID de extensión distinto al de la extensión de eventos, así que la URI de redireccionamiento es otra: hay que sumarla en el ID de cliente de Google Cloud (el panel la muestra en *Configurar conexión*). Si se quiere fijar el ID, se agrega un campo `key` al manifest con una clave nueva.
 
-- **Completar el checkout con datos de prueba** (prendida por defecto): contacto, dirección, primer envío y un medio de pago sin tarjeta. Marca "Envío en el checkout" y "Pago en el checkout" como hechos solo si se pudo avanzar o llegó el evento.
+## Checkout de prueba (perfil E-commerce)
+
+- **Seguir después del inicio del checkout con datos de prueba** (apagada por defecto, pide confirmación): contacto, dirección, primer envío y un medio de pago sin tarjeta. Marca "Envío en el checkout" y "Pago en el checkout" como hechos solo si se pudo avanzar o llegó el evento.
 - **Hacer también la compra de prueba** (apagada, pide confirmación): toca "Finalizar compra" con transferencia o efectivo. Crea un pedido real que hay que cancelar en el panel de la tienda. Si el único pago es con tarjeta o sigue en una pasarela externa, frena ahí.
 
 ## Mapa de formularios (v0.5.0, perfil Leads)

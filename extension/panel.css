@@ -74,3 +74,9 @@ code.block { display: block; word-break: break-all; padding: 8px; margin: 6px 0;
 .suite-block .warn, .tags .warn { color: #ffb020; }
 .suite-block .bad { color: #ff6b5b; }
 .src.hist { border-style: dashed; }
+.devices{display:grid;gap:6px;margin:0 0 10px}
+.device{display:grid;grid-template-columns:20px 1fr;gap:8px;padding:8px;border-radius:7px;background:#0d1729;border:1px solid var(--edge);font-size:.78rem}
+.device.current{border-color:var(--orange)}
+.device .ico{font-weight:800;text-align:center}
+.device small{color:var(--muted)}
+.device p{margin:2px 0 0}

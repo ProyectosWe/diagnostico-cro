@@ -1,4 +1,5 @@
 import { analyzeForms } from './forms.js';
+import { deviceFindings } from './devices.js';
 // Traduce el diagnóstico técnico a conclusiones simples para el equipo y la marca:
 // veredicto, recorrido por fases, hallazgos con su impacto y próximos pasos.
 
@@ -233,6 +234,12 @@ export function buildInsights(session, result) {
         text: `En los últimos 28 días GA4 registró ${p.total.toLocaleString('es-AR')} compras${p.withoutId ? `; ${p.withoutId.toLocaleString('es-AR')} sin número de pedido` : ''}${p.withoutRevenue ? `; ${p.withoutRevenue.toLocaleString('es-AR')} sin monto` : ''}. Eso impide cruzar las ventas con la plataforma y subestima los ingresos.`, who: 'Analítica y desarrollo' });
       steps.push('Revisar que purchase envíe siempre transaction_id y value.');
     }
+  }
+
+  // 8b. Dónde se corta el recorrido en celular o computadora.
+  for (const f of deviceFindings(session)) {
+    findings.push({ light: f.light, tag: f.tag, title: f.title, text: f.text, who: f.who });
+    steps.unshift(f.step);
   }
 
   // 9. Lo que funciona.
