@@ -1,6 +1,7 @@
 import { TIERS, PROFILES, evaluate } from './baseline.js';
 import { buildInsights, LIGHT } from './insights.js';
 import { deviceSummaries, deviceLines } from './devices.js';
+import { METRICS as CLARITY_METRICS, formatMetric, clarityLines } from './clarity.js';
 
 const stepsOf = session => PROFILES[session.profile || 'ecommerce'].steps;
 const profileLabel = session => PROFILES[session.profile || 'ecommerce'].label;
@@ -73,7 +74,7 @@ export function textSummary(session, result) {
   const ins = buildInsights(session, result);
   const lines = [`Diagnóstico CRO · ${session.origin}`, `Fecha: ${date} · Tipo de sitio: ${profileLabel(session)}`, '',
     ins.title.replace(/<\/?b>/g, ''), ins.lead, '', 'Hallazgos:', ...ins.findings.map(f => `- [${f.tag}] ${f.title}: ${f.text}`), '',
-    'Próximos pasos:', ...ins.steps.map((s, i) => `${i + 1}. ${s}`), '', ...(deviceLines(session).length ? [...deviceLines(session), ''] : []), ...(suiteSentence(session) ? [suiteSentence(session), ''] : []), '--- Detalle técnico ---', ALERT_TEXT[result.alert], ''];
+    'Próximos pasos:', ...ins.steps.map((s, i) => `${i + 1}. ${s}`), '', ...(deviceLines(session).length ? [...deviceLines(session), ''] : []), ...(suiteSentence(session) ? [suiteSentence(session), ''] : []), ...(clarityLines(session.clarity).length ? [...clarityLines(session.clarity), ''] : []), '--- Detalle técnico ---', ALERT_TEXT[result.alert], ''];
   for (const [tier, info] of Object.entries(TIERS)) {
     lines.push(`${info.label}:`);
     for (const r of result.rows.filter(row => row.tier === tier)) {
@@ -176,6 +177,7 @@ ul.plain{list-style:none;padding:0;margin:0}ul.plain li{padding:8px 0;border-top
 .shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin-top:14px}
 .shots figure{margin:0}.shots img{width:100%;height:auto;border:1px solid var(--line);border-radius:4px;display:block;background:var(--raised)}
 .shots figcaption{font-family:"Chakra Petch",system-ui,sans-serif;color:var(--muted);font-size:12px;margin-top:4px}
+.clarity{width:100%;border-collapse:collapse;margin-top:16px;font-size:15px}.clarity th,.clarity td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right}.clarity th:first-child,.clarity td:first-child{text-align:left}.clarity small{color:var(--muted);font-size:12px}
 .forms .card{margin-bottom:12px}.forms h3{font-size:18px;margin:8px 0 2px}.forms .url{color:var(--muted);font-size:13px;word-break:break-all}
 pre.code{white-space:pre-wrap;word-break:break-word;background:var(--sunk);border:1px solid var(--line);border-radius:4px;padding:12px;font-size:12.5px;color:var(--soft)}
 .annex{border-top:1px solid var(--line)}
@@ -216,6 +218,7 @@ ${ins.findings.map((f, i) => `<div class="card${i === 0 && f.light === 'bad' ? '
 </div></section>
 
 ${devicesSection(session, shots)}
+${claritySection(session)}
 ${formsSection(ins.forms)}
 <section class="band"><div class="wrap grid2">
 <div>
@@ -254,7 +257,7 @@ ${devicesAnnex(session)}
 
 <footer class="band"><div class="wrap">
 <span>WE ARE · Área de Proyectos · Diagnóstico CRO</span>
-<span class="meta">// FUENTE: RECORRIDO CON LA APP DIAGNÓSTICO CRO${suiteSentence(session) ? ' + API DE GA4 Y GTM' : ''} · ${esc(date.toLocaleString('es-AR'))}${session.journey?.platform ? ` · ${esc(session.journey.platform.toUpperCase())}` : ''}</span>
+<span class="meta">// FUENTE: RECORRIDO CON LA APP DIAGNÓSTICO CRO${suiteSentence(session) ? ' + API DE GA4 Y GTM' : ''}${session.clarity?.loadedAt ? ' + CLARITY' : ''} · ${esc(date.toLocaleString('es-AR'))}${session.journey?.platform ? ` · ${esc(session.journey.platform.toUpperCase())}` : ''}</span>
 </div></footer>
 </body></html>`;
 }
@@ -318,6 +321,24 @@ ${forms.map(f => `<h3 style="font-size:16px">${escH(f.title)} · <code>${escH(f.
 
 // Qué pasó en cada dispositivo, con las capturas de los pasos clave.
 const SHOT_STEPS = ['home', 'product', 'add_to_cart', 'cart', 'checkout', 'shipping', 'payment', 'plans', 'cta', 'form'];
+function claritySection(session) {
+  const c = session.clarity;
+  if (!c?.loadedAt) return '';
+  const cols = ['celular', 'computadora', 'tablet'].filter(k => c.devices[k]);
+  if (!cols.length) return '';
+  const n = v => (v === null || v === undefined ? '—' : Number(v).toLocaleString('es-AR'));
+  const row = (label, f, hint = '') => `<tr><td><b>${esc(label)}</b>${hint ? `<br><small>${esc(hint)}</small>` : ''}</td>${cols.map(k => `<td>${f(c.devices[k])}</td>`).join('')}</tr>`;
+  return `<section class="band"><div class="wrap">
+<div class="hud">[ COMPORTAMIENTO REAL · CLARITY ]</div>
+<h2>Qué hicieron las personas en el sitio en las últimas ${c.days * 24} horas</h2>
+<p>Datos de Microsoft Clarity por dispositivo, consultados el ${esc(new Date(c.loadedAt).toLocaleString('es-AR'))}. Los porcentajes son sesiones con ese comportamiento. Es una ventana corta: sirve para ver dónde hay fricción, no para medir tendencias.</p>
+<table class="clarity"><tr><th></th>${cols.map(k => `<th>${esc(k[0].toUpperCase() + k.slice(1))}</th>`).join('')}</tr>
+${row('Sesiones', d => n(d.sessions))}${row('Sesiones de bots', d => n(d.bots))}
+${Object.entries(CLARITY_METRICS).map(([key, m]) => row(m.label, d => formatMetric(key, d.metrics[key]), m.hint || '')).join('')}
+</table>
+</div></section>`;
+}
+
 function devicesSection(session, shots = {}) {
   const all = deviceSummaries(session);
   if (!all.length) return '';

@@ -2,6 +2,7 @@ import { PROFILES, TIERS } from './lib/baseline.js';
 import { STATE_CLASS, ALERT_TEXT, analyze, textSummary, htmlReport } from './lib/report.js';
 import { buildInsights } from './lib/insights.js';
 import { deviceSummaries } from './lib/devices.js';
+import { METRICS as CLARITY_METRICS, formatMetric } from './lib/clarity.js';
 
 const $ = id => document.getElementById(id);
 let tabId = null;
@@ -22,6 +23,7 @@ async function refreshTab() {
   const res = await send({ type: 'get' });
   session = res?.session || null;
   render(tab);
+  refreshClarity();
 }
 
 function toast(text) {
@@ -80,6 +82,7 @@ function render(tab) {
   renderSteps(steps.filter(s => !s.auto), $('steps-optional'));
   renderResults(result);
   renderSuite();
+  renderClarity();
   renderForms();
   renderTags();
   renderLive();
@@ -222,6 +225,57 @@ $('g-property').addEventListener('change', e => {
 });
 $('btn-tag-assistant').addEventListener('click', () => chrome.tabs.create({ url: 'https://tagassistant.google.com/' }));
 
+let clarityState = { hasToken: false, left: 10 };
+async function refreshClarity() {
+  if (!session) return;
+  const res = await send({ type: 'clarity:status' });
+  if (res?.ok) clarityState = res;
+  renderClarity();
+}
+
+function renderClarity() {
+  if (!session) return;
+  const c = session.clarity;
+  const ids = session.clarityIds || [];
+  $('clarity-project').textContent = ids.length ? `Clarity detectado en el sitio: proyecto ${ids.join(', ')}.` : 'Todavía no se vio el script de Clarity en el sitio (aparece al navegar).';
+  $('clarity-token-row').hidden = clarityState.hasToken;
+  $('btn-clarity-save').hidden = clarityState.hasToken;
+  $('btn-clarity-load').hidden = $('btn-clarity-forget').hidden = !clarityState.hasToken;
+  $('btn-clarity-load').disabled = !!c?.loading || !clarityState.left;
+  $('btn-clarity-load').textContent = c?.loading ? 'Leyendo…' : c?.loadedAt ? 'Actualizar datos de Clarity' : 'Traer datos de Clarity';
+  $('btn-clarity-load').title = `Quedan ${clarityState.left} de 10 consultas hoy para este proyecto.`;
+  if (!c) { $('clarity').innerHTML = clarityState.hasToken ? `<p class="hint">Token guardado. Quedan ${clarityState.left} de 10 consultas hoy.</p>` : ''; return; }
+  if (c.loading) { $('clarity').innerHTML = '<p class="hint">Leyendo Clarity…</p>'; return; }
+  if (c.error) { $('clarity').innerHTML = `<div class="suite-block"><p class="warn">${esc(c.error)}</p></div>`; return; }
+  const cols = ['celular', 'computadora', 'tablet'].filter(k => c.devices[k]);
+  const row = (label, f) => `<tr><td>${esc(label)}</td>${cols.map(k => `<td>${f(c.devices[k])}</td>`).join('')}</tr>`;
+  const n = v => (v === null || v === undefined ? '—' : Number(v).toLocaleString('es-AR'));
+  $('clarity').innerHTML = `<div class="suite-block"><p><b>Últimas ${c.days * 24} h</b> · consultado ${new Date(c.loadedAt).toLocaleString('es-AR')} · quedan ${clarityState.left} consultas hoy</p>
+    <table class="clarity-table"><tr><th></th>${cols.map(k => `<th>${esc(k[0].toUpperCase() + k.slice(1))}</th>`).join('')}</tr>
+    ${row('Sesiones', d => n(d.sessions))}${row('Sesiones de bots', d => n(d.bots))}
+    ${Object.keys(CLARITY_METRICS).map(key => row(CLARITY_METRICS[key].label, d => formatMetric(key, d.metrics[key]))).join('')}</table>
+    ${c.otherMetrics?.length ? `<p class="hint">Otras métricas que trajo Clarity: ${esc(c.otherMetrics.join(', '))}.</p>` : ''}</div>`;
+}
+
+$('btn-clarity-save').addEventListener('click', async () => {
+  const token = $('clarity-token').value.trim();
+  if (!token) return toast('Pegá el token de Clarity.');
+  const res = await send({ type: 'clarity:token', token, remember: $('clarity-remember').checked });
+  $('clarity-token').value = '';
+  toast(res?.ok ? 'Token de Clarity guardado.' : res?.error || 'No se pudo guardar.');
+  await refreshClarity();
+});
+$('btn-clarity-load').addEventListener('click', async () => {
+  const res = await send({ type: 'clarity:load' });
+  if (!res?.ok) toast(res?.error || 'No se pudo leer Clarity.');
+  await refreshClarity();
+});
+$('btn-clarity-forget').addEventListener('click', async () => {
+  await send({ type: 'clarity:forget' });
+  toast('Token de Clarity borrado de este Chrome.');
+  await refreshClarity();
+});
+
 function hostsLine(s) {
   const byHost = {};
   for (const h of s.hits) {
@@ -247,7 +301,7 @@ async function start(auto) {
   await send({ type: 'option', key: 'devices', value: $('intro-devices').value });
   if (auto) await send({ type: 'auto' });
   await refreshTab();
-refreshGoogle();
+  refreshGoogle();
 }
 
 $('btn-auto').addEventListener('click', () => start(true));
@@ -281,7 +335,7 @@ $('btn-reset').addEventListener('click', async () => {
   if (!confirm('¿Borrar este diagnóstico y empezar de nuevo?')) return;
   await send({ type: 'reset' });
   refreshTab();
-refreshGoogle();
+  refreshGoogle();
 });
 document.addEventListener('click', e => {
   const btn = e.target.closest('button[data-step]');

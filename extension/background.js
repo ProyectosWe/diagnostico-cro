@@ -1,6 +1,7 @@
 import { isGa4Collect, parseCollect } from './lib/ga4.js';
 import { eventFromDataLayer, LEAD_CONVERSION } from './lib/baseline.js';
 import * as google from './lib/google.js';
+import * as clarity from './lib/clarity.js';
 import { parseGtmContainer } from './lib/gtm.js';
 import { runJourney, stopJourney } from './journey.js';
 
@@ -58,7 +59,7 @@ function newSession(tab) {
     hits: [], dl: [], gtmIds: [], gaIds: [], gtmUrls: {}, gtm: {},
     covered: [], steps: {}, journey: { running: false, message: '' }, log: [],
     profile: null, profileAuto: false, options: { typeInForms: false, advanceForms: true, submitForms: false, checkoutTest: false, purchaseTest: false, devices: 'ambos', freshVisitor: true },
-    uaIds: [], cartRequests: [], devices: {}
+    uaIds: [], cartRequests: [], devices: {}, clarityIds: [], clarity: null
   };
 }
 
@@ -175,6 +176,14 @@ async function readContainer(tabId, id) {
 // Envíos a GA4 (incluye sendBeacon y contenedores server-side con /g/collect).
 chrome.webRequest.onBeforeRequest.addListener(details => {
   if (details.tabId < 0) return;
+  const clarityId = clarity.projectFromUrl(details.url);
+  if (clarityId) {
+    load().then(() => {
+      const s = sessions.get(details.tabId);
+      if (s && addUnique(s.clarityIds ||= [], [clarityId])) persist(details.tabId);
+    });
+    return;
+  }
   const gtmMatch = /[?&]id=(GTM-[A-Z0-9]+)/.exec(details.url);
   const isGtmScript = gtmMatch && /\/gtm\.js/.test(details.url);
   if (!isGtmScript && !isGa4Collect(details.url)) return;
@@ -305,6 +314,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       return reply({ ok: true });
     }
     if (msg.type === 'stop') { stopJourney(tabId); return reply({ ok: true }); }
+    if (msg.type.startsWith('clarity:')) {
+      try { return reply({ ok: true, ...(await handleClarity(tabId, msg)) }); }
+      catch (error) { return reply({ ok: false, error: error.message }); }
+    }
     if (msg.type.startsWith('google:')) {
       try { return reply({ ok: true, ...(await handleGoogle(tabId, msg)) }); }
       catch (error) { return reply({ ok: false, error: error.message }); }
@@ -367,6 +380,29 @@ async function handleGoogle(tabId, msg) {
     await Promise.all(tasks);
     s.suite.loading = false;
     s.suite.loadedAt = Date.now();
+    persist(tabId);
+    return {};
+  }
+  throw new Error('Acción desconocida');
+}
+
+// --- Comportamiento en Clarity (solo lectura, con el token del proyecto) ---
+const siteKey = s => { try { return new URL(s.origin).host.replace(/^www\./, ''); } catch { return ''; } };
+
+async function handleClarity(tabId, msg) {
+  const s = sessions.get(tabId);
+  if (!s?.origin) throw new Error('Primero empezá un diagnóstico en esta pestaña.');
+  const site = siteKey(s);
+  if (msg.type === 'clarity:status') {
+    return { site, hasToken: !!(await clarity.getToken(site)), remembered: await clarity.remembered(site), ...(await clarity.usage(site)) };
+  }
+  if (msg.type === 'clarity:token') { await clarity.setToken(site, msg.token, !!msg.remember); return {}; }
+  if (msg.type === 'clarity:forget') { await clarity.setToken(site, ''); s.clarity = null; persist(tabId); return {}; }
+  if (msg.type === 'clarity:load') {
+    s.clarity = { loading: true };
+    persist(tabId);
+    try { s.clarity = await clarity.readClarity(site, { days: msg.days || 3 }); }
+    catch (error) { s.clarity = { error: error.message }; }
     persist(tabId);
     return {};
   }

@@ -127,6 +127,26 @@
         </details>
       </div>
 
+      <div class="panel suite-card" id="clarity-card">
+        <p class="eyebrow">CON ACCESO A CLARITY</p>
+        <h2>Comportamiento real en Clarity</h2>
+        <p id="clarity-text" class="hint">Trae de Clarity las últimas 72 horas por dispositivo: sesiones, clics de frustración, clics sin respuesta, errores de JavaScript, vuelta rápida, scroll y tiempo activo. No trae grabaciones.</p>
+        <p id="clarity-project" class="hint"></p>
+        <div id="clarity-token-row">
+          <label class="field">Token de Clarity del sitio
+            <input id="clarity-token" type="password" placeholder="Pegalo acá" autocomplete="off">
+          </label>
+          <label class="check-row"><input type="checkbox" id="clarity-remember"> Recordarlo en este Chrome (si no, se borra al cerrar Chrome)</label>
+          <p class="hint">Lo genera un administrador del proyecto en Clarity: Configuración, Exportación de datos, Generar token. Queda solo en este Chrome y nunca va al informe.</p>
+        </div>
+        <div class="actions">
+          <button id="btn-clarity-save" class="secondary">Guardar token</button>
+          <button id="btn-clarity-load" class="accent" hidden>Traer datos de Clarity</button>
+          <button id="btn-clarity-forget" class="quiet" hidden>Olvidar token</button>
+        </div>
+        <div id="clarity"></div>
+      </div>
+
       <div id="forms-panel" class="panel" hidden>
         <p class="eyebrow">FORMULARIOS</p>
         <h2>Pasos de cada formulario</h2>

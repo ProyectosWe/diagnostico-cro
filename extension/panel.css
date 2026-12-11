@@ -80,3 +80,7 @@ code.block { display: block; word-break: break-all; padding: 8px; margin: 6px 0;
 .device .ico{font-weight:800;text-align:center}
 .device small{color:var(--muted)}
 .device p{margin:2px 0 0}
+
+.clarity-table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 12px; }
+.clarity-table th, .clarity-table td { text-align: right; padding: 4px 6px; border-bottom: 1px solid rgba(255,255,255,.08); }
+.clarity-table th:first-child, .clarity-table td:first-child { text-align: left; }

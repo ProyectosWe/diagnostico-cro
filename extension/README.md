@@ -88,11 +88,22 @@ Si quien revisa tiene acceso a la propiedad de GA4 o al contenedor de GTM del si
 - Lee la versión publicada de cada contenedor GTM detectado: etiquetas pausadas o sin disparador, cambios sin publicar y conversiones que se activan al cargar una página.
 - Tag Assistant no tiene API pública: el panel tiene un botón para abrirlo.
 
-Configuración (una vez): proyecto de Google Cloud con Google Analytics Admin API, Google Analytics Data API y Tag Manager API habilitadas; ID de cliente OAuth tipo *Aplicación web* con la URI de redireccionamiento `https://<id-de-la-extensión>.chromiumapp.org/` (el panel la muestra en *Configurar conexión*). El ID de cliente se carga en el panel o al armar el zip con `GOOGLE_CLIENT_ID=... ./build-zip.sh`. El campo `key` del manifest fija el ID de la extensión para que esa URI no cambie. El permiso de Google queda solo en la memoria de la sesión del navegador.
+Configuración (una vez): proyecto de Google Cloud con Google Analytics Admin API, Google Analytics Data API y Tag Manager API habilitadas; ID de cliente OAuth tipo *Aplicación web* con la URI de redireccionamiento `https://kbgffaokpcboiimhdfdamipdofgielbl.chromiumapp.org/`. El ID de la extensión está fijo por el campo `key` del manifest, así que la URI es la misma en todos los equipos. El ID de cliente se carga en el panel (*Configurar conexión*) o al armar el zip con `GOOGLE_CLIENT_ID=... ./build-zip.sh`. Si la pantalla de consentimiento está en modo prueba, cada cuenta que se conecte tiene que estar cargada como usuario de prueba. El permiso de Google queda solo en la memoria de la sesión del navegador.
 
 Pruebas: `node test/e2e.mjs --google` simula las API de Google.
 
-Esta app tiene un ID de extensión distinto al de la extensión de eventos, así que la URI de redireccionamiento es otra: hay que sumarla en el ID de cliente de Google Cloud (el panel la muestra en *Configurar conexión*). Si se quiere fijar el ID, se agrega un campo `key` al manifest con una clave nueva.
+La clave privada de la extensión no se guardó: solo hace falta para empaquetar un .crx, y esta app se instala descomprimida.
+
+## Datos de Clarity
+
+Si el sitio usa Microsoft Clarity, el panel trae las últimas 72 horas por dispositivo (celular, computadora, tablet): sesiones, bots, clics de frustración, clics sin respuesta, clics con error, errores de JavaScript, vuelta rápida, scroll excesivo, profundidad de scroll y tiempo activo. No trae grabaciones ni datos personales.
+
+- Necesita un token de la API de exportación de datos: lo genera un administrador del proyecto en Clarity, en *Configuración > Exportación de datos > Generar nuevo token de API*.
+- El token se pega en el panel. Queda solo en ese Chrome: en la memoria de la sesión o, si se marca *Recordarlo*, guardado en la extensión. Nunca va al informe, al resumen ni a la sesión.
+- Clarity permite 10 consultas por proyecto por día y solo los últimos 1 a 3 días. El panel cuenta las consultas del día y no deja pasar el límite.
+- El panel muestra el ID del proyecto de Clarity si ve su script en el sitio.
+
+Pruebas: `node test/e2e.mjs --clarity` simula la API de Clarity.
 
 ## Checkout de prueba (perfil E-commerce)
 

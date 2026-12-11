@@ -86,6 +86,33 @@ try {
     session = (await call({ type: 'get' })).session;
     console.log('GOOGLE', JSON.stringify(res), JSON.stringify({ ga4: session.suite.ga4?.property, gtm: Object.keys(session.suite.gtm) }));
   }
+  // --clarity simula la API de exportación de Clarity (sin token real).
+  if (process.argv.includes('--clarity')) {
+    await worker.evaluate(() => {
+      const real = globalThis.fetch;
+      globalThis.fetch = async (url, opts = {}) => {
+        if (!/clarity\.ms\/export-data/.test(url)) return real(url, opts);
+        if (!/Bearer token-de-prueba/.test(opts.headers?.Authorization || '')) return new Response('{}', { status: 401 });
+        const dev = (d, x) => ({ ...x, Device: d });
+        return new Response(JSON.stringify([
+          { metricName: 'Traffic', information: [dev('Mobile', { totalSessionCount: '900', totalBotSessionCount: '40', distantUserCount: '700', PagesPerSessionPercentage: 2.1 }), dev('PC', { totalSessionCount: '300', totalBotSessionCount: '10', distantUserCount: '250', PagesPerSessionPercentage: 3.4 })] },
+          { metricName: 'RageClickCount', information: [dev('Mobile', { sessionsWithMetricPercentage: 6.2 }), dev('PC', { sessionsWithMetricPercentage: 2 })] },
+          { metricName: 'DeadClickCount', information: [dev('Mobile', { sessionsWithMetricPercentage: 11 }), dev('PC', { sessionsWithMetricPercentage: 7.5 })] },
+          { metricName: 'ScrollDepth', information: [dev('Mobile', { averageScrollDepth: 48 }), dev('PC', { averageScrollDepth: 61 })] },
+          { metricName: 'EngagementTime', information: [dev('Mobile', { totalTime: '90', activeTime: '41' }), dev('PC', { totalTime: '150', activeTime: '70' })] }
+        ]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      };
+    });
+    const bad = await call({ type: 'clarity:token', token: 'otro' }).then(() => call({ type: 'clarity:load' })).then(() => call({ type: 'get' }));
+    if (!/rechazó el token/.test(bad.session.clarity?.error || '')) throw new Error('Clarity: no avisó el token inválido');
+    await call({ type: 'clarity:token', token: 'token-de-prueba' });
+    await call({ type: 'clarity:load' });
+    const st = await call({ type: 'clarity:status' });
+    session = (await call({ type: 'get' })).session;
+    console.log('CLARITY', JSON.stringify({ celular: session.clarity.devices?.celular?.sessions, compu: session.clarity.devices?.computadora?.metrics?.RageClickCount, left: st.left, error: session.clarity.error }));
+    if (JSON.stringify(session).includes('token-de-prueba')) throw new Error('Clarity: el token quedó en la sesión');
+    if (st.left !== 8) throw new Error('Clarity: no contó las consultas del día');
+  }
   const { configuredEvents, skippedNotes, textSummary, htmlReport, analyze } = await import('../lib/report.js');
   const result = analyze(session);
   if (!realUrl) console.log('HITS', session.hits.map(h => h.name).join(','), '\nDL', session.dl.map(h => h.name).join(','), '\nSERVER', hits.map(h => h.body.split('&')[0]).join(','));
