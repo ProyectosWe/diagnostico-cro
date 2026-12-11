@@ -56,6 +56,7 @@ try {
   const result = analyze(session);
   const data = buildCorrida(session, result, buildInsights(session, result), shots, '0.4.0');
   const text = JSON.stringify(data);
+  if (process.env.EXPORT_OUT) (await import('node:fs')).writeFileSync(process.env.EXPORT_OUT, text);
   if (data.format !== 'weare-diagnostico-cro' || !data.devices.length || !data.events.length) fail('exportación incompleta');
   console.log('export:', Math.round(text.length / 1024), 'KB ·', data.devices.map(d => `${d.device} ${d.done}/${d.total}`).join(' · '), '· eventos:', data.events.length);
   if (!process.exitCode) console.log('OK: modo manual');
