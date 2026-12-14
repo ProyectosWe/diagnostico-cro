@@ -719,21 +719,32 @@ function pageAction(action, arg) {
     return /^(HEADER|NAV|FOOTER)$/.test(c.tagName) || c.getBoundingClientRect().height < document.documentElement.scrollHeight * 0.6;
   };
   const price = /(\$|ARS|USD|R\$|€)\s?\d|\d[.,]\d{3}|\d[.,]\d{2}\b/;
-  const cardOf = a => a.closest('[class*="product" i], [class*="item" i], [class*="card" i], [data-product-id], [data-product], li, article');
+  // Texto de un bloque sin los scripts que tenga adentro (Magento mete JSON largo en cada tarjeta).
+  const ownText = el => {
+    let t = el.textContent || '';
+    for (const s of el.querySelectorAll('script, style, template')) t = t.replace(s.textContent || '', '');
+    return t;
+  };
+  // Tarjeta de un link: el bloque más chico que lo rodea y muestra un precio. Arranca en el padre
+  // (en Magento el link mismo tiene clase "product-item-link") y frena al llegar a la grilla.
+  const cardOf = a => {
+    let el = a.parentElement;
+    for (let i = 0; el && el !== document.body && i < 7; i++, el = el.parentElement) {
+      const hrefs = new Set([...el.querySelectorAll('a[href]')].map(x => x.href.split('#')[0]));
+      if (hrefs.size > 4) return null;
+      const t = ownText(el);
+      if (t.length > 3000) return null;
+      if (price.test(t)) return el;
+    }
+    return null;
+  };
   // Links a productos dentro del contenido (nunca del menú, encabezado o pie).
   const productLinks = () => {
     const all = links().filter(a => !blockedPath.test(pathOf(a)) && visible(a) && !inChrome(a));
     const byPattern = all.filter(a => productPattern.test(pathOf(a)));
     if (byPattern.length) return byPattern;
     // Sin patrón de URL conocido: links dentro de una tarjeta que muestra un precio.
-    return all.filter(a => {
-      const card = cardOf(a);
-      // textContent no fuerza a recalcular la página (innerText sí): en sitios con miles de links
-      // y menús enormes, innerText por cada link dejaba el recorrido trabado minutos.
-      if (!card || card === document.body || pathOf(a).length < 2) return false;
-      const text = card.textContent || '';
-      return text.length < 1500 && price.test(text) && (card.innerText || '').length < 600;
-    });
+    return all.filter(a => pathOf(a).length > 1 && !!cardOf(a));
   };
   const inGrid = el => !!el.closest('[class*="quickshop" i], [class*="quick-shop" i], [class*="quickview" i], .js-item-product, [class*="grid-item" i], [class*="product-item" i], [class*="item-product" i]');
   const addSelectors = [
