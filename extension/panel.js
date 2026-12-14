@@ -6,6 +6,7 @@ import { buildCorrida } from './lib/export.js';
 import { METRICS as CLARITY_METRICS, formatMetric } from './lib/clarity.js';
 
 const $ = id => document.getElementById(id);
+$('app-version').textContent = 'v' + chrome.runtime.getManifest().version;
 let tabId = null;
 let session = null;
 let lastResult = null;

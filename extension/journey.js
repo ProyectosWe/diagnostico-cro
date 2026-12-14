@@ -255,6 +255,8 @@ async function walkOnce(tabId, api, { origin, check, step, ok, fail, hitSince, f
     if (listing.search) await fail('listing', `No encontré una categoría con productos; sigo desde los resultados de búsqueda.${extra}`);
     else await ok('listing', `Categoría: ${listing.label || listing.href} (${listing.count} productos).${extra}`);
   } else {
+    const dbg = await inPage(tabId, 'productDebug');
+    if (dbg) api.addLog(tabId, `• Detalle para revisar: ${dbg.links} links, ${dbg.content} en el contenido, ${dbg.pattern} con dirección de producto, ${dbg.cards} en tarjetas con precio (ancho ${dbg.width}px, ${dbg.url}).`);
     await fail('listing', 'No encontré una categoría con productos. Entrá a una a mano.');
     await chrome.tabs.update(tabId, { url: origin + '/' });
     await waitForLoad(tabId, { settle: 2000 });
@@ -1292,6 +1294,12 @@ function pageAction(action, arg) {
   if (action === 'clickHref') {
     const a = links().find(l => l.href.split('#')[0] === arg && visible(l));
     return a ? clickLink(a) : { ok: false };
+  }
+
+  if (action === 'productDebug') {
+    const all = links();
+    const content = all.filter(a => !blockedPath.test(pathOf(a)) && visible(a) && !inChrome(a));
+    return { links: all.length, content: content.length, pattern: content.filter(a => productPattern.test(pathOf(a))).length, cards: content.filter(a => !!cardOf(a)).length, width: innerWidth, url: location.pathname };
   }
 
   if (action === 'countProducts') {
