@@ -208,7 +208,7 @@ function applySuite({ def, names, state, notes, suite, sentNames }) {
     total = found.reduce((a, n) => a + history[n], 0);
     const label = found.length && (found.length > 1 || found[0] !== def.name) ? ` (${found.map(n => `${n}: ${fmt(history[n])}`).join(', ')})` : '';
     if (state === 'No verificable') {
-      if (total > 0) { state = 'Correcto'; notes.length = 0; notes.push(`Verificado con GA4: ${fmt(total)} en los últimos 28 días${label}. Los parámetros no se pudieron revisar en el recorrido.`); }
+      if (total > 0) { notes.length = 0; notes.push(`El recorrido no llegó a este paso. GA4 lo recibe: ${fmt(total)} en los últimos 28 días${label}. Falta probarlo en el sitio para ver si llega con los datos correctos.`); }
       else { state = 'No detectado'; notes.length = 0; notes.push('GA4 no registró este evento en los últimos 28 días.'); }
     } else if (state === 'No detectado' && total > 0) {
       state = 'Parcial';
@@ -222,7 +222,7 @@ function applySuite({ def, names, state, notes, suite, sentNames }) {
       if (purchase.withoutRevenue) issues.push(`${fmt(purchase.withoutRevenue)} sin ingresos`);
       if (issues.length) {
         notes.push(`De ${fmt(purchase.total)} compras en GA4: ${issues.join(', ')}.`);
-        if (state === 'Correcto') state = 'Parcial';
+        if (state === 'Correcto' || state === 'No verificable') state = 'Parcial';
       }
     }
   }
