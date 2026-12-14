@@ -308,7 +308,7 @@ async function walkOnce(tabId, api, { origin, check, step, ok, fail, hitSince, f
   let cart = await inPage(tabId, 'openCart');
   let cartPage = '';
   if (cart?.navigates) {
-    const tries = [cart.href, origin + '/comprar/', origin + '/cart', origin + '/carrito'].filter((h, i, arr) => h && arr.indexOf(h) === i);
+    const tries = [cart.href, origin + '/comprar/', origin + '/checkout/cart/', origin + '/cart', origin + '/carrito'].filter((h, i, arr) => h && arr.indexOf(h) === i);
     for (const href of tries) {
       await openAndWait(tabId, href, 2500);
       if ((await inPage(tabId, 'cartState'))?.checkout) { cartPage = href; break; }
@@ -331,7 +331,7 @@ async function walkOnce(tabId, api, { origin, check, step, ok, fail, hitSince, f
     await sleep(2000);
     started = await inPage(tabId, 'beginCheckout');
     if (!started?.ok && !cartPage) {
-      for (const href of [origin + '/comprar/', origin + '/cart', origin + '/carrito']) {
+      for (const href of [origin + '/comprar/', origin + '/checkout/cart/', origin + '/cart', origin + '/carrito']) {
         await openAndWait(tabId, href, 2500);
         if ((await inPage(tabId, 'cartState'))?.checkout) { cartPage = href; break; }
       }
@@ -356,12 +356,20 @@ async function walkOnce(tabId, api, { origin, check, step, ok, fail, hitSince, f
 
   // 8. Quitar del carrito (remove_from_cart). Va al final para no vaciar el carrito antes del checkout.
   step('remove', 'Quitando el producto del carrito…');
+  // Vuelve al carrito: la página que ya sirvió, o el ícono desde la home, o las direcciones de carrito más comunes.
   const openCartAgain = async () => {
     await openAndWait(tabId, cartPage || origin + '/', 2500);
-    if (!cartPage) {
-      const again = await inPage(tabId, 'openCart');
-      if (again?.navigates) await openAndWait(tabId, again.href || origin + '/comprar/', 2500);
-      else await sleep(2000);
+    if (cartPage) return;
+    const again = await inPage(tabId, 'openCart');
+    if (!again?.navigates) {
+      await sleep(2000);
+      if ((await inPage(tabId, 'removeItem', 'check'))?.ok) return;
+    }
+    // Si el sitio muestra un link al carrito se usa ese; si no, se prueban las direcciones comunes.
+    const pages = again?.href ? [again.href] : ['/checkout/cart/', '/comprar/', '/cart', '/carrito'].map(p => origin + p);
+    for (const href of pages) {
+      await openAndWait(tabId, href, 2500);
+      if ((await inPage(tabId, 'removeItem', 'check'))?.ok) { cartPage = href; return; }
     }
   };
   await openCartAgain();
@@ -1350,24 +1358,29 @@ function pageAction(action, arg) {
     const button = findAddButton();
     if (!button) return { ok: false };
     if (/agotad|sin stock|sold out/i.test(textOf(button))) return { ok: false, reason: 'El producto está sin stock. Elegí otro producto y agregalo a mano.' };
+    const label = textOf(button).slice(0, 60) || 'Agregar al carrito';
     button.scrollIntoView({ block: 'center' });
     button.click();
-    return { ok: true, label: textOf(button).slice(0, 60) || 'Agregar al carrito' };
+    return { ok: true, label };
   }
 
   if (action === 'openCart') {
     return (async () => {
       // Un carrito de verdad tiene el botón para iniciar la compra. El aviso de "agregado" no cuenta.
-      if (checkoutButton()) return { ok: true, navigates: false, note: 'El carrito lateral quedó abierto después de agregar.' };
-      const toggle = [...document.querySelectorAll('.js-toggle-cart, [data-toggle*="cart" i], [data-target*="cart" i], [aria-label*="carrito" i], [aria-label*="cart" i], [class*="cart-widget" i] a, [class*="cart" i] > a, [class*="cart" i] button')]
-        .find(el => visible(el) && !checkoutRe.test(textOf(el)) && !/agregar|add to/i.test(textOf(el)));
+      const cartLink = links().find(a => /\/(cart|carrito|bolsa|comprar)(\/|$)|\/checkout\/?#\/cart/i.test(pathOf(a) + new URL(a.href).hash));
+      const href = cartLink?.href || '';
+      if (checkoutButton()) return { ok: true, navigates: false, href, note: 'El carrito lateral quedó abierto después de agregar.' };
+      // Primero los íconos de carrito conocidos (Tiendanube, Magento y otros); después los genéricos.
+      // Nunca un botón deshabilitado ni el del buscador (en Magento comparte contenedor con el carrito).
+      const usable = el => visible(el) && !el.disabled && !checkoutRe.test(textOf(el)) && !/agregar|add to/i.test(textOf(el))
+        && !/search|buscar|busca/i.test(`${el.className || ''} ${el.getAttribute('aria-label') || ''} ${el.getAttribute('title') || ''} ${textOf(el)}`);
+      const toggle = ['.js-toggle-cart', 'a.showcart', '[data-block="minicart"] a', '.minicart-wrapper a', '[data-toggle*="cart" i]', '[data-target*="cart" i]', '[aria-label*="carrito" i]', '[aria-label*="cart" i]', '[class*="cart-widget" i] a', '[class*="cart" i] > a', '[class*="cart" i] button']
+        .map(sel => [...document.querySelectorAll(sel)].find(usable)).find(Boolean);
       if (toggle) {
         toggle.click();
         for (let i = 0; i < 8 && !checkoutButton(); i++) await new Promise(r => setTimeout(r, 400));
-        if (checkoutButton()) return { ok: true, navigates: false, note: 'Carrito abierto desde el ícono.' };
+        if (checkoutButton()) return { ok: true, navigates: false, href, note: 'Carrito abierto desde el ícono.' };
       }
-      const cartLink = links().find(a => /\/(cart|carrito|bolsa|comprar)(\/|$)|\/checkout\/?#\/cart/i.test(pathOf(a) + new URL(a.href).hash));
-      const href = cartLink?.href || '';
       return { ok: true, navigates: true, href: href || '', note: 'Página del carrito abierta.', needsUrl: !href };
     })();
   }

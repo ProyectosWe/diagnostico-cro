@@ -142,6 +142,7 @@ try {
   for (const [d, run] of Object.entries(session.devices || {})) {
     const steps = Object.entries(run.steps || {}).map(([id, st]) => `${id}:${st.status}`).join(' ');
     console.log(`DISPOSITIVO ${d}: ${run.status}${run.reason ? ` (${run.reason})` : ''} · simulado: ${run.emulated}${run.attachError ? ` [${run.attachError}]` : ""} · cortes: ${run.reconnects} · capturas: ${Object.keys(shots[d] || {}).length} · errores JS: ${(run.jsErrors || []).length} · pedidos fallidos: ${(run.failedRequests || []).length}\n  ${steps}`);
+    if (process.env.TRACE) console.log("  fallidos:", JSON.stringify(run.failedRequests || []));
   }
   const devicesWanted = process.argv.includes('--device') ? process.argv[process.argv.indexOf('--device') + 1] : 'ambos';
   const wantedList = devicesWanted === 'ambos' ? ['celular', 'computadora'] : [devicesWanted];
