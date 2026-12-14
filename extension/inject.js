@@ -31,16 +31,23 @@
     if (!Array.isArray(arr) || arr.__weareHooked) return arr;
     Object.defineProperty(arr, '__weareHooked', { value: true });
     arr.forEach(report);
-    let inner = arr.push;
-    const wrapped = function (...args) {
-      args.forEach(report);
-      return inner.apply(this, args);
+    // Cada función que el sitio pone en push (GTM, Magento y otros la reemplazan y llaman a la anterior)
+    // se envuelve aparte: así nunca se llama a sí misma y cada evento se avisa una sola vez.
+    let depth = 0;
+    const wrap = target => {
+      const fn = function (...args) {
+        if (depth === 0) args.forEach(report);
+        depth++;
+        try { return target.apply(this, args); } finally { depth--; }
+      };
+      Object.defineProperty(fn, '__weareWrap', { value: true });
+      return fn;
     };
-    // GTM reemplaza dataLayer.push: se guarda su función y se sigue escuchando.
+    let wrapped = wrap(arr.push);
     Object.defineProperty(arr, 'push', {
       configurable: true,
       get: () => wrapped,
-      set: fn => { inner = fn; }
+      set: fn => { wrapped = typeof fn === 'function' && !fn.__weareWrap ? wrap(fn) : fn; }
     });
     return arr;
   };

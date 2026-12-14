@@ -5,6 +5,8 @@ import http from 'node:http';
 const tagScript = `
 <script>
 window.dataLayer = window.dataLayer || [];
+// Como GTM y los módulos de Magento: reemplazan dataLayer.push por una función que llama a la anterior.
+[1, 2].forEach(function(){ var prev = dataLayer.push; dataLayer.push = function(){ return prev.apply(dataLayer, arguments); }; });
 function send(name, ecommerce){
   dataLayer.push({ ecommerce: null });
   dataLayer.push({ event: name, ecommerce });
