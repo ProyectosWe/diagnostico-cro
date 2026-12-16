@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "WE ARE · Diagnóstico CRO",
   "short_name": "Diagnóstico CRO",
-  "version": "0.5.5",
+  "version": "0.5.6",
   "description": "Recorre un sitio como un cliente, en celular y computadora, y revisa qué mide GA4 y Tag Manager en cada paso. Nunca paga ni envía formularios por su cuenta.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA+PFJBo/9B7ucs2S4FU6GGDoMaUeNYLLwEV6jUpKIi6lJeotsP8pK7FUa8du1rdPlIwaNO6tSB2ynvK/UjY44FwGgr42wdhe22edlUdUHnWfl7RBVjpm4RsrsSIYiD8rHo+Bont3teNk80gb+8FJxvwUyMZh9YI92gsghVjbKI06WDAN6G6VEAAwrc6gf5Wi4tZcvx5mwTaz9o0bZzmpDOT4b9hek1ALTjzjPph/ICJxoYnSdrHZbVEWzicmYwpS5WRkkoMRCkPj+zDIEz4Fxuocx73LWZ/mGs7wxP60ITRSvi6LzmsP3tO78Td/9trq0kaEZqS14IXVWlCBzrhABzQIDAQAB",
   "minimum_chrome_version": "116",

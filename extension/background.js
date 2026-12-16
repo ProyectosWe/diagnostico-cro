@@ -3,7 +3,7 @@ import { eventFromDataLayer, LEAD_CONVERSION } from './lib/baseline.js';
 import * as google from './lib/google.js';
 import * as clarity from './lib/clarity.js';
 import { parseGtmContainer } from './lib/gtm.js';
-import { runJourney, stopJourney } from './journey.js';
+import { runJourney, stopJourney, answerJourney } from './journey.js';
 import { startDevice } from './lib/device.js';
 
 const MAX_ITEMS = 600;
@@ -37,7 +37,7 @@ function load() {
         // ya no sigue: se avisa en vez de mostrar "Recorriendo…" para siempre.
         if (s.journey?.running) {
           const where = s.journey.message ? ` (${s.journey.message.replace(/…$/, '')})` : '';
-          s.journey = { ...s.journey, running: false, message: `El recorrido se interrumpió${where}. Chrome cerró el proceso de la extensión. Tocá Recorrido automático para volver a empezar; los eventos ya registrados se mantienen.` };
+          s.journey = { ...s.journey, running: false, waiting: null, message: `El recorrido se interrumpió${where}. Chrome cerró el proceso de la extensión. Tocá Recorrido automático para volver a empezar; los eventos ya registrados se mantienen.` };
           s.log = [...(s.log || []), { ts: Date.now(), text: `• Recorrido interrumpido por Chrome${where}.` }];
           for (const run of Object.values(s.devices || {})) if (run.status === 'running') Object.assign(run, { status: 'cut', reason: 'Chrome cerró el proceso de la extensión' });
         }
@@ -379,6 +379,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       return reply({ ok: true });
     }
     if (msg.type === 'stop') { stopJourney(tabId); return reply({ ok: true }); }
+    if (msg.type === 'answer') return reply({ ok: answerJourney(tabId, msg.answer) });
     if (msg.type.startsWith('clarity:')) {
       try { return reply({ ok: true, ...(await handleClarity(tabId, msg)) }); }
       catch (error) { return reply({ ok: false, error: error.message }); }

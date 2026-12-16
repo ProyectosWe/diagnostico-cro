@@ -86,6 +86,14 @@
           </div>
         </div>
         <p id="journey-msg" class="hint"></p>
+        <div id="journey-ask" class="journey-ask" hidden>
+          <p><b>El recorrido está en pausa.</b> <span id="journey-ask-text"></span></p>
+          <div class="actions">
+            <button id="btn-ask-retry">Reintentar</button>
+            <button id="btn-ask-manual" class="secondary">Ya lo hice, seguí</button>
+            <button id="btn-ask-cut" class="secondary">Cortar acá</button>
+          </div>
+        </div>
         <details id="journey-log-box"><summary>Qué hizo el recorrido</summary><ol id="journey-log" class="journey-log"></ol></details>
         <div id="devices" class="devices"></div>
         <ul id="steps" class="steps"></ul>

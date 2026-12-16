@@ -52,6 +52,13 @@ try {
     session = (await call({ type: 'get' })).session;
     if (process.env.TRACE && session) console.log(`[${new Date().toISOString().slice(11, 19)}] ${session.journey.message} · log: ${session.log.slice(-1)[0]?.text || ''}`);
     if (session && !session.journey.running && session.journey.message) break;
+    // --answer manual|retry|cut: responde la pausa del recorrido como lo haría quien revisa.
+    if (session?.journey?.waiting && process.argv.includes('--answer')) {
+      const answer = process.argv[process.argv.indexOf('--answer') + 1];
+      console.log(`pausa en ${session.journey.waiting.step}: ${session.journey.waiting.text} → ${answer}`);
+      if (answer === 'manual' && session.journey.waiting.step === 'product') { await store.goto(base + '/productos/remera-demo/', { waitUntil: 'domcontentloaded' }).catch(() => {}); await new Promise(r => setTimeout(r, 1500)); }
+      await call({ type: 'answer', answer });
+    }
   }
   // --google simula las API de GA4 y GTM (sin cuenta real) para probar la conexión.
   const mockGoogle = process.argv.includes('--google');

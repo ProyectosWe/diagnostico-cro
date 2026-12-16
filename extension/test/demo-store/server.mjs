@@ -105,7 +105,11 @@ export function startDemoStore(port = 0) {
     if (url.pathname === '/hang.png') return;
     const route = routes[url.pathname];
     if (!route) { res.writeHead(404).end('404'); return; }
-    const html = route();
+    let html = route();
+    // DEMO_LATE_GRID=1: la grilla de productos aparece 5 s después de cargar (como tiendas que la arman con JS).
+    // DEMO_NO_GRID=1: los listados no muestran productos (para probar la pausa con "Ya lo hice, seguí").
+    if (process.env.DEMO_LATE_GRID && html.includes(grid)) html = html.replace(grid, `<div id="late-grid"></div><script>setTimeout(function(){ document.getElementById('late-grid').innerHTML = ${JSON.stringify(grid)}; }, 5000);</script>`);
+    if (process.env.DEMO_NO_GRID && !url.pathname.startsWith('/productos/')) html = html.replace(grid, '').replace(/<a [^>]*href="\/productos\/[^"]*"[^>]*>[\s\S]*?<\/a>/g, '');
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(process.env.DEMO_HANG ? html.replace('</body>', '<img src="/hang.png" alt=""></body>') : html);
   });
   return new Promise(resolve => server.listen(port, '127.0.0.1', () => resolve({ server, hits, port: server.address().port })));

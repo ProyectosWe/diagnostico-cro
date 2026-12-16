@@ -80,6 +80,10 @@ function render(tab) {
   $('btn-run').hidden = running;
   $('btn-stop').hidden = !running;
   $('journey-msg').textContent = session.journey?.message || 'Hacé los pasos a mano o tocá Recorrido automático. Marcá como hecho lo que recorras vos.';
+  const waiting = running && session.journey?.waiting;
+  $('journey-ask').hidden = !waiting;
+  $('journey-msg').hidden = !!waiting;
+  if (waiting) $('journey-ask-text').textContent = waiting.text;
   const steps = PROFILES[profile].steps;
   const log = (session.log || []).slice(-12);
   $('journey-log-box').hidden = !log.length;
@@ -338,6 +342,8 @@ $('btn-test-finish').addEventListener('click', () => send({ type: 'test', action
 $('btn-test-cancel').addEventListener('click', () => send({ type: 'test', action: 'cancel' }));
 $('btn-run').addEventListener('click', () => send({ type: 'auto' }));
 $('btn-stop').addEventListener('click', () => send({ type: 'stop' }));
+for (const [id, answer] of [['btn-ask-retry', 'retry'], ['btn-ask-manual', 'manual'], ['btn-ask-cut', 'cut']])
+  $(id).addEventListener('click', () => { $('journey-ask').hidden = true; send({ type: 'answer', answer }); });
 $('btn-reset').addEventListener('click', async () => {
   if (!confirm('¿Borrar este diagnóstico y empezar de nuevo?')) return;
   await send({ type: 'reset' });

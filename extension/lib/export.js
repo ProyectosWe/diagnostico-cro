@@ -21,6 +21,8 @@ export function buildCorrida(session, result, ins, shots = {}, manifestVersion =
       steps: d.rows.map(r => ({ id: r.id, label: r.label, status: r.status, note: r.note || '' })), jsErrors: d.jsErrors, failedRequests: d.failedRequests })),
     forms: (ins.forms || []).map(f => ({ title: f.title, url: f.url, name: f.name, steps: f.rows.map(r => ({ n: r.n, label: r.label, state: r.state })), issues: f.issues.map(i => i.text) })),
     ga4, gtm: session.suite?.gtm || null, clarity: session.clarity?.loadedAt ? session.clarity : null,
+    // Lo que hizo el recorrido, para revisar después dónde y por qué se trabó.
+    log: (session.log || []).slice(-150).map(l => ({ ts: new Date(l.ts).toISOString(), text: l.text })),
     shots
   };
 }
