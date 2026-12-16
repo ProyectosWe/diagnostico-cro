@@ -1347,8 +1347,9 @@ function pageAction(action, arg) {
   }
 
   if (action === 'scan') {
-    const first = productLinks()[0];
-    const words = first ? textOf(first).split(/\s+/).filter(w => /^[\p{L}]{4,}$/u.test(w)) : [];
+    // Palabra para buscar: del nombre de un producto, sin palabras de etiquetas ("store", "envío", "oferta").
+    const stop = /^(store|tienda|retiro|retira|envio|envío|gratis|oferta|ofertas|nuevo|nueva|comprar|agregar|cuotas|desde|hasta|precio|stock|sale|black|days|pickup|free|shipping|disponible)$/i;
+    const words = productLinks().slice(0, 8).flatMap(a => textOf(a).split(/\s+/)).filter(w => /^[\p{L}]{4,}$/u.test(w) && !stop.test(w));
     const platform = detectPlatform();
     const shop = !!platform || !!findAddButton() || productLinks().length >= 2 || links().some(a => /\/(cart|carrito)(\/|$)/i.test(pathOf(a)));
     const leads = ctaLinks().length > 0 || leadFields().length >= 2;
