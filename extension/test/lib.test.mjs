@@ -148,8 +148,13 @@ test('insights: veredicto y hallazgos en lenguaje simple', async () => {
   const shop = { origin: 'https://tienda.com', profile: 'ecommerce', gaIds: ['G-1'], uaIds: [], steps: {}, covered: ['product', 'add_to_cart'],
     hits: [{ name: 'view_item', currency: 'ARS', value: 1, items: [{ item_id: '1' }], measurementId: 'G-1', page: 'https://tienda.com/p', ts: 1 }] };
   const ins2 = buildInsights(shop, evaluate({ hits: shop.hits, covered: new Set(shop.covered) }));
-  assert.match(ins2.title, /agregar al carrito/);
-  assert.equal(ins2.findings[0].tag, 'Prioridad alta');
+  // Sin GA4 conectado, lo que el recorrido no vio queda "a confirmar", no como faltante.
+  assert.match(ins2.title, /no se vio la acción de <b>agregar al carrito/);
+  assert.equal(ins2.findings[0].tag, 'A confirmar');
+  // Con GA4 conectado y sin registros, sí es faltante.
+  const ins3 = buildInsights({ ...shop, suite: { ga4: { history: { view_item: 10 } } } }, evaluate({ hits: shop.hits, covered: new Set(shop.covered) }));
+  assert.match(ins3.title, /no mide la acción de <b>agregar al carrito/);
+  assert.equal(ins3.findings[0].tag, 'Prioridad alta');
 });
 
 test('GTM por API: conversión que se activa al cargar la página, pausadas y cambios sin publicar', async () => {

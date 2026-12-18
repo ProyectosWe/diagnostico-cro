@@ -60,6 +60,8 @@ const RANK = { 'Con errores': 0, 'No detectado': 1, 'Parcial': 2, 'No verificabl
 export const LIGHT = { 'Correcto': 'ok', 'Parcial': 'warn', 'Con errores': 'bad', 'No detectado': 'bad', 'No verificable': 'idle', 'No aplica': 'idle', 'Pendiente': 'idle' };
 
 let currentProfile = 'ecommerce';
+// Sin GA4 conectado, "No detectado" solo quiere decir que el recorrido no lo vio.
+let unconfirmed = false;
 const plain = r => (currentProfile === 'leads' && PLAIN_LEADS[r.name]) || PLAIN[r.name] || r.label || r.name;
 const why = name => (currentProfile === 'leads' && WHY_LEADS[name]) || WHY[name] || '';
 const list = arr => arr.length <= 1 ? arr.join('') : `${arr.slice(0, -1).join(', ')} y ${arr[arr.length - 1]}`;
@@ -73,7 +75,7 @@ function phaseSummary(allRows) {
   let status, detail;
   if (!tested) { status = 'Sin probar'; detail = (rows[0]?.notes || []).find(n => !/configurado en GTM/i.test(n)) || 'El recorrido no llegó a este paso.'; }
   else if (worst.state === 'Con errores') { status = 'Con errores'; detail = `Hay un problema al ${plain(worst)}.`; }
-  else if (worst.state === 'No detectado') { status = 'No se mide'; detail = `No se registra la acción de ${plain(worst)}.`; }
+  else if (worst.state === 'No detectado') { status = unconfirmed ? 'No se vio' : 'No se mide'; detail = unconfirmed ? `En el recorrido no se vio la acción de ${plain(worst)}. Falta confirmarlo en GA4.` : `No se registra la acción de ${plain(worst)}.`; }
   else if (worst.state === 'Parcial') { status = 'Incompleto'; detail = `Se mide, pero le faltan datos a ${plain(worst)}.`; }
   else { status = 'Se mide bien'; detail = rows.length === 1 ? 'El evento llega correcto.' : `${ok} de ${rows.length} eventos correctos.`; }
   const untested = rows.filter(r => r.state === 'No verificable');
@@ -87,6 +89,7 @@ function phaseSummary(allRows) {
 export function buildInsights(session, result) {
   const profile = session.profile || 'ecommerce';
   currentProfile = profile;
+  unconfirmed = !session.suite?.ga4?.history;
   // Las sugerencias opcionales (favoritos, cuentas, promociones) no entran en el veredicto.
   const rows = result.rows.filter(r => r.tier !== 'sugerencia');
   const by = Object.fromEntries(rows.map(r => [r.name, r]));
@@ -106,6 +109,13 @@ export function buildInsights(session, result) {
   // 2. Eventos críticos que no se miden o fallan.
   const badCritical = critical.filter(r => ['No detectado', 'Con errores'].includes(r.state) && !(r.conversion && /sin que se enviara/.test(r.notes.join(' '))));
   for (const r of badCritical) {
+    if (r.state === 'No detectado' && unconfirmed) {
+      findings.push({ light: 'warn', tag: 'A confirmar', title: `En el recorrido no se vio la acción de ${plain(r)}`,
+        text: `${why(r.name)} El recorrido pasó por ese paso y no vio el evento${r.inGtm ? ', aunque en Tag Manager está configurado' : ''}. Sin GA4 conectado no se puede saber si se dispara en otros casos: conectá Google o mirá el evento en GA4 antes de darlo por faltante.`,
+        who: 'Analítica' });
+      steps.push(`Confirmar en GA4 si llega ${r.name} (${plain(r)}) antes de tratarlo como faltante.`);
+      continue;
+    }
     findings.push({ light: 'bad', tag: 'Prioridad alta', title: r.state === 'No detectado' ? `No se mide la acción de ${plain(r)}` : `El evento de ${plain(r)} llega con errores`,
       text: `${why(r.name)}${r.inGtm ? ' En Tag Manager está configurado, pero no se dispara.' : ''}${r.state === 'Con errores' ? ` Detalle: ${r.notes.join(' ')}` : ''}`,
       who: 'Analítica y desarrollo' });
@@ -273,8 +283,13 @@ export function buildInsights(session, result) {
     title = 'No se puede ver <b>en qué paso</b> se abandonan los formularios';
     lead = `En ${site} hay ${forms.length} formulario${forms.length === 1 ? '' : 's'}${blind.length ? `, ${blind.length} con varios pasos` : ''}. GA4 registra cuando alguien los abre, pero no lo que pasa entre el primer paso y el envío. Abajo está el mapa de cada uno y qué evento sumar en cada paso.`;
   } else if (badCritical.length) {
-    title = `${what[0].toUpperCase() + what.slice(1)} no mide la acción de <b>${plain(badCritical[0])}</b>`;
-    lead = `En ${site} faltan o fallan ${badCritical.length} de los ${critical.length} eventos más importantes. Sin ellos no se puede seguir el camino hasta ${conv} ni optimizar las campañas.`;
+    if (unconfirmed && badCritical.every(r => r.state === 'No detectado')) {
+      title = `En el recorrido no se vio la acción de <b>${plain(badCritical[0])}</b>`;
+      lead = `En ${site} el recorrido no vio ${badCritical.length} de los ${critical.length} eventos más importantes. Sin GA4 conectado no se puede saber si faltan o si se disparan en otros casos: conviene confirmarlo en GA4 antes de concluir.`;
+    } else {
+      title = `${what[0].toUpperCase() + what.slice(1)} no mide la acción de <b>${plain(badCritical[0])}</b>`;
+      lead = `En ${site} faltan o fallan ${badCritical.length} de los ${critical.length} eventos más importantes. Sin ellos no se puede seguir el camino hasta ${conv} ni optimizar las campañas.`;
+    }
   } else if (critical.some(r => r.state === 'Parcial')) {
     title = 'Los eventos clave se miden, pero <b>llegan incompletos</b>';
     lead = `En ${site} los pasos importantes se registran, pero les faltan datos como el valor o los productos. Con eso completo, los reportes y las campañas ganan precisión.`;

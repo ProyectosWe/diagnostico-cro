@@ -8,6 +8,7 @@ button:hover:not(:disabled){filter:brightness(1.15)}button:disabled{opacity:.55;
 .accent{background:var(--orange);border:1px solid var(--orange);color:#141721}
 .secondary{background:#1c2a43;border:1px solid #435374}
 .quiet{background:none;border:1px solid transparent;color:var(--muted)}
+.links{display:flex;justify-content:flex-end;gap:14px;padding:6px 14px;font:600 .72rem Arial;background:#0f1420}.links a{color:var(--orange);text-decoration:none}.links a:hover,.links a:focus-visible{text-decoration:underline}
 .top{height:26px;background:var(--orange);color:#131722;display:flex;align-items:center;justify-content:space-between;padding:0 14px;font:750 .62rem Orbitron,Arial;letter-spacing:.08em}
 main{padding:14px 14px 30px;background:radial-gradient(ellipse at 80% 0,#172948 0,transparent 340px)}
 .head{display:flex;gap:10px;align-items:center;margin-bottom:12px}

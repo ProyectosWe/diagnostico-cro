@@ -27,6 +27,10 @@ Se puede tener instalada junto a la extensión de eventos: tiene su propio ID.
 
 Un paso cortado no es necesariamente un problema del sitio: puede ser algo que la herramienta no supo resolver. Se confirma a mano antes de concluir. Un 403 o un "sin stock" al agregar al carrito con stock disponible suele ser la tienda bloqueando al navegador automático.
 
+## Feedback
+
+Arriba del panel lateral hay dos links: **Abrir el panel CRO** (donde se importa la corrida y se arma el informe) y **Dar feedback** (formulario del equipo para errores, mejoras y dudas). La guía de uso para el equipo está en el starter kit.
+
 ## Qué revisa
 
 ### E-commerce
