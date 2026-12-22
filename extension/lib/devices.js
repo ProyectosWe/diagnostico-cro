@@ -32,7 +32,8 @@ export function deviceSummaries(session) {
       device, label: DEVICES[device].label, status: run.status, light, text, rows,
       done: done.length, total: rows.length, keyCut: firstFail || null, others,
       emulated: run.emulated !== false, canceled: !!run.canceled, reconnects: run.reconnects || 0,
-      jsErrors: run.jsErrors || [], failedRequests: run.failedRequests || []
+      jsErrors: run.jsErrors || [], consoleErrors: run.consoleErrors || [], failedRequests: run.failedRequests || [],
+      visual: Object.entries(run.visual || {}).flatMap(([step, v]) => (v.issues || []).map(i => ({ ...i, step })))
     };
   });
 }

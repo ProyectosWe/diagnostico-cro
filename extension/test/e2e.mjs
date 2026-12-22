@@ -148,6 +148,7 @@ try {
   const shots = (await call({ type: 'shots' })).shots || {};
   for (const [d, run] of Object.entries(session.devices || {})) {
     const steps = Object.entries(run.steps || {}).map(([id, st]) => `${id}:${st.status}`).join(' ');
+    console.log(`REVISIÓN VISUAL ${d}: ${Object.keys(run.visual || {}).length} pantallas revisadas · problemas: ${JSON.stringify(Object.values(run.visual || {}).flatMap(v => v.issues.map(i => i.kind)))} · consola: ${(run.consoleErrors || []).length}`);
     console.log(`DISPOSITIVO ${d}: ${run.status}${run.reason ? ` (${run.reason})` : ''} · simulado: ${run.emulated}${run.attachError ? ` [${run.attachError}]` : ""} · cortes: ${run.reconnects} · capturas: ${Object.keys(shots[d] || {}).length} · errores JS: ${(run.jsErrors || []).length} · pedidos fallidos: ${(run.failedRequests || []).length}\n  ${steps}`);
     if (process.env.TRACE) console.log("  fallidos:", JSON.stringify(run.failedRequests || []));
   }

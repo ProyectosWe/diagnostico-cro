@@ -27,6 +27,27 @@ Se puede tener instalada junto a la extensión de eventos: tiene su propio ID.
 
 Un paso cortado no es necesariamente un problema del sitio: puede ser algo que la herramienta no supo resolver. Se confirma a mano antes de concluir. Un 403 o un "sin stock" al agregar al carrito con stock disponible suele ser la tienda bloqueando al navegador automático.
 
+## Revisión visual y de errores (desde la v1.1.0)
+
+En cada paso clave del recorrido (home, banner, categoría, producto, carrito, planes, contratar, formulario) la app revisa cómo se ve la página, antes de sacar la captura. Marca solo lo que se mide:
+
+| Qué detecta | Cómo lo mide |
+| --- | --- |
+| Banner que no ocupa lugar o se ve sin imagen | Alto del bloque del banner/slider contra su contenido; imagen del banner que no carga |
+| Imágenes que no cargan | `naturalWidth` en cero en una imagen ya cargada |
+| Imágenes pixeladas | Ancho real de la imagen menor al 60% de los píxeles que ocupa en pantalla |
+| Imágenes pesadas | Más de 4 veces los píxeles que se muestran y más de 1800 px de ancho |
+| Imágenes estiradas | Proporción distinta a la original sin `object-fit` |
+| Desborde horizontal | La página es más ancha que la pantalla (y qué elementos lo causan) |
+| Carteles que tapan | Elemento fijo que cubre más de la mitad de la pantalla |
+| Página vacía | Casi sin texto ni imágenes |
+| Errores de la consola | Excepciones de JavaScript, `console.error` y errores del navegador (se ignoran los de terceros) |
+| Pedidos que fallan | Códigos 4xx/5xx y pedidos caídos del propio sitio |
+
+Los umbrales están en `lib/visual.js` (`LIMITS`) para ajustarlos con el feedback. Lo que depende del gusto o del diseño no se marca. Es una revisión automática: se confirma a mano antes de arreglar.
+
+El informe se arma en dos partes: **Parte 01 · Lo que se ve roto** (para Diseño y Desarrollo, con dónde verlo y la captura) y **Parte 02 · Conversión** (tres capas). Si falta GA4, Tag Manager o Clarity, el informe cuenta qué se vio y qué sumaría conectarlos, en vez de quedar vacío. El diseño es el mismo del informe de medición (`lib/style.js`).
+
 ## Feedback
 
 Arriba del panel lateral hay dos links: **Abrir el panel CRO** (donde se importa la corrida y se arma el informe) y **Dar feedback** (formulario del equipo para errores, mejoras y dudas). La guía de uso para el equipo está en el starter kit.
