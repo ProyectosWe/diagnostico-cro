@@ -109,6 +109,15 @@ export function setDeviceRun(tabId, device, patch) {
   persist(tabId);
 }
 
+// Lo que la revisión visual encontró en cada paso, por dispositivo (livianos: van con la sesión).
+export function saveVisual(tabId, device, step, result) {
+  const s = sessions.get(tabId);
+  if (!s) return;
+  const run = (s.devices ||= {})[device] ||= { steps: {} };
+  (run.visual ||= {})[step] = result;
+  persist(tabId);
+}
+
 // Las capturas se guardan aparte de la sesión: pesan y no hace falta mandarlas al panel en cada cambio.
 const shotKey = tabId => `shots:${tabId}`;
 let shotQueue = Promise.resolve();
@@ -122,6 +131,7 @@ async function setView(tabId, device) {
     const extra = await prev.stop().catch(() => ({}));
     const run = (s.devices ||= {})[prev.device] ||= { steps: {} };
     run.jsErrors = [...new Set([...(run.jsErrors || []), ...(extra.jsErrors || [])])].slice(0, 20);
+    run.consoleErrors = [...new Set([...(run.consoleErrors || []), ...(extra.consoleErrors || [])])].slice(0, 20);
     run.failedRequests = [...new Set([...(run.failedRequests || []), ...(extra.failedRequests || [])])].slice(0, 20);
   }
   if (device === 'celular') {
@@ -350,7 +360,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       // Mientras corre el recorrido, una llamada liviana cada 20 s evita que Chrome dé por
       // inactivo el proceso de la extensión y lo cierre en medio de una espera larga.
       const keepAlive = setInterval(() => chrome.runtime.getPlatformInfo().catch(() => {}), 20000);
-      runJourney(tabId, { addLog, markStep, setJourney, getSession, setProfile, setForms, setTest, setContacts, setDeviceRun, saveShot }).catch(error => {
+      runJourney(tabId, { addLog, markStep, setJourney, getSession, setProfile, setForms, setTest, setContacts, setDeviceRun, saveShot, saveVisual }).catch(error => {
         setJourney(tabId, { running: false, message: `El recorrido se detuvo: ${error.message}` });
       }).finally(() => clearInterval(keepAlive));
       return reply({ ok: true });

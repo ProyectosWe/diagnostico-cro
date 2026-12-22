@@ -1,5 +1,7 @@
 import { analyzeForms } from './forms.js';
 import { deviceFindings } from './devices.js';
+import { visualFindings } from './visual.js';
+import { PROFILES } from './baseline.js';
 // Traduce el diagnóstico técnico a conclusiones simples para el equipo y la marca:
 // veredicto, recorrido por fases, hallazgos con su impacto y próximos pasos.
 
@@ -251,6 +253,13 @@ export function buildInsights(session, result) {
     findings.push({ light: f.light, tag: f.tag, title: f.title, text: f.text, who: f.who });
     steps.unshift(f.step);
   }
+
+  // 8c. Revisión visual: lo que se ve roto a simple vista (banner, imágenes, desbordes, carteles).
+  const stepName = id => PROFILES[session.profile || 'ecommerce'].steps.find(x => x.id === id)?.label || id;
+  for (const f of visualFindings(session, stepName)) {
+    findings.push({ light: f.light, tag: f.tag, title: f.title, text: f.text, who: f.who, kind: f.kind, detail: f.detail, impact: f.impact, evidence: f.evidence });
+  }
+  if (visualFindings(session, stepName).some(f => f.light === 'bad')) steps.push('Revisar con diseño y desarrollo lo que se ve roto en el sitio (ver capturas del informe).');
 
   // 9. Lo que funciona.
   const good = rows.filter(r => r.state === 'Correcto');

@@ -3,6 +3,7 @@
 // Si un paso falla, queda para que lo haga quien revisa (modo asistido).
 
 import { DEVICES, deviceList, clearSite, startDevice } from './lib/device.js';
+import { visualProbe, assessVisual, VISUAL_STEPS } from './lib/visual.js';
 
 const running = new Map(); // tabId -> { cancelled }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -126,7 +127,19 @@ export async function runJourney(tabId, api) {
       const em = await startDevice(tabId, device);
       if (!em.emulated) api.addLog(tabId, `• [${label}] sin simulación de dispositivo: ${em.attachError || 'Chrome no dejó conectar el depurador'}. Sigue en la vista actual.`);
       // Cada paso, hecho o no, deja su captura en el dispositivo que se está recorriendo.
-      const shot = id => em.shot().then(img => { if (img) api.saveShot(tabId, device, id, img); else api.addLog(tabId, `• [${label}] sin captura de ${id}: ${em.lastShotError}`); });
+      // Antes de la captura se revisa cómo se ve la página (banner, imágenes, desbordes, carteles).
+      // Si la revisión falla o tarda, no frena el recorrido: solo queda sin revisar.
+      const look = async id => {
+        if (!VISUAL_STEPS.includes(id)) return;
+        try {
+          const [r] = await Promise.race([
+            chrome.scripting.executeScript({ target: { tabId }, func: visualProbe }),
+            sleep(6000).then(() => [])
+          ]);
+          if (r?.result) api.saveVisual(tabId, device, id, { issues: assessVisual(r.result), url: r.result.url, at: Date.now() });
+        } catch { /* página sin acceso (about:blank, error de Chrome): sin revisión */ }
+      };
+      const shot = id => look(id).then(() => em.shot()).then(img => { if (img) api.saveShot(tabId, device, id, img); else api.addLog(tabId, `• [${label}] sin captura de ${id}: ${em.lastShotError}`); });
       let lastMove = Date.now();
       const run = { dead: false };
       // Si este dispositivo se dio por trabado, lo que quede corriendo de él ya no toca nada.

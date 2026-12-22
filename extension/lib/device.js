@@ -41,7 +41,7 @@ export async function clearSite(origin) {
 export async function startDevice(tabId, device) {
   const d = DEVICES[device];
   const target = { tabId };
-  const state = { attached: false, cuts: [], errors: new Set(), failed: new Set(), attachError: '', stopped: false };
+  const state = { attached: false, cuts: [], errors: new Set(), consoleErrors: new Set(), failed: new Set(), attachError: '', stopped: false };
 
   const onEvent = (src, method, params) => {
     if (src.tabId !== tabId) return;
@@ -50,6 +50,17 @@ export async function startDevice(tabId, device) {
     }
     if (method === 'Network.loadingFailed' && !params.canceled && !/ERR_BLOCKED_BY_CLIENT/.test(params.errorText || '')) {
       state.failed.add(`falló un pedido (${params.errorText})`);
+    }
+    // Mensajes de la consola que el navegador marca como error o aviso (recursos bloqueados, contenido
+    // mixto, políticas de seguridad, console.error del propio sitio).
+    if (method === 'Log.entryAdded' && /^(error|warning)$/.test(params.entry?.level || '')) {
+      const e = params.entry;
+      const text = `${e.level === 'error' ? 'Error' : 'Aviso'}: ${(e.text || '').split('\n')[0].slice(0, 140)}${e.url && !NOISE.test(e.url) ? ` (${e.url.replace(/^https?:\/\//, '').slice(0, 70)})` : ''}`;
+      if (e.level === 'error' && !NOISE.test(e.url || '') && !NOISE.test(e.text || '')) state.consoleErrors.add(text);
+    }
+    if (method === 'Runtime.consoleAPICalled' && params.type === 'error') {
+      const text = (params.args || []).map(a => a.value ?? a.description ?? '').join(' ').replace(/\s+/g, ' ').slice(0, 160);
+      if (text && !NOISE.test(text)) state.consoleErrors.add(`console.error: ${text}`);
     }
     if (method === 'Runtime.exceptionThrown') {
       const x = params.exceptionDetails || {};
@@ -66,6 +77,7 @@ export async function startDevice(tabId, device) {
     await send('Network.enable', { maxTotalBufferSize: 0, maxResourceBufferSize: 0 });
     await send('Runtime.enable');
     await send('Page.enable');
+    await send('Log.enable');
     await send('Emulation.setDeviceMetricsOverride', { width: d.width, height: d.height, deviceScaleFactor: d.deviceScaleFactor, mobile: d.mobile });
     await send('Emulation.setTouchEmulationEnabled', d.mobile ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });
     if (d.userAgent) await send('Emulation.setUserAgentOverride', { userAgent: d.userAgent });
@@ -119,6 +131,7 @@ export async function startDevice(tabId, device) {
         canceled: state.cuts.includes('canceled_by_user'),
         reconnects: state.cuts.filter(c => c !== 'canceled_by_user').length,
         jsErrors: [...state.errors].slice(0, 20),
+        consoleErrors: [...state.consoleErrors].slice(0, 20),
         failedRequests: cleanFailed([...state.failed])
       };
     }

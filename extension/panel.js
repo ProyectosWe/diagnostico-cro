@@ -120,7 +120,7 @@ function renderDevices() {
   const all = deviceSummaries(session);
   const now = session.journey?.running ? session.journey.device : '';
   $('devices').innerHTML = all.map(d => `<div class="device ${d.device === now ? 'current' : ''}"><span class="ico ${LIGHT_CLASS[d.light]}">${d.light === 'ok' ? '✔' : d.light === 'idle' ? '…' : '!'}</span>
-    <div><b>${esc(d.label)}</b> <small>${d.done}/${d.total} pasos${d.jsErrors.length ? ` · ${d.jsErrors.length} error(es) JS` : ''}${d.failedRequests.length ? ` · ${d.failedRequests.length} pedido(s) fallidos` : ''}${!d.emulated ? ' · sin simulación' : ''}</small><p>${esc(d.text)}</p></div></div>`).join('');
+    <div><b>${esc(d.label)}</b> <small>${d.done}/${d.total} pasos${d.jsErrors.length ? ` · ${d.jsErrors.length} error(es) JS` : ''}${d.failedRequests.length ? ` · ${d.failedRequests.length} pedido(s) fallidos` : ''}${d.visual.length ? ` · ${[...new Set(d.visual.map(v => v.kind))].length} cosa(s) que se ven mal` : ''}${!d.emulated ? ' · sin simulación' : ''}</small><p>${esc(d.text)}</p></div></div>`).join('');
 }
 
 function renderSteps(list, root) {
