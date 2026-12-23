@@ -1,7 +1,7 @@
 // Conexión de solo lectura con Google Analytics 4 y Google Tag Manager.
 // El acceso se pide con la cuenta de Google de quien revisa; el permiso vive en la memoria de la
 // sesión del navegador y se borra al desconectar o al cerrar Chrome.
-import { GOOGLE_CLIENT_ID, GOOGLE_ACCOUNT_HINT } from '../config.js';
+import { GOOGLE_CLIENT_ID, GOOGLE_LOGIN_HINT } from '../config.js';
 import { analyzeGtmVersion, summarizeGa4 } from './suite.js';
 import { REQUESTS, summarizeFunnel, summarizeDevices, summarizeChannels } from './ga4funnel.js';
 
@@ -30,7 +30,7 @@ export async function connect() {
   url.search = new URLSearchParams({
     client_id: id, response_type: 'token', redirect_uri: redirectUri(),
     scope: SCOPES.join(' '), prompt: 'select_account', include_granted_scopes: 'true',
-    ...(GOOGLE_ACCOUNT_HINT ? { login_hint: GOOGLE_ACCOUNT_HINT } : {})
+    ...(GOOGLE_LOGIN_HINT ? { login_hint: GOOGLE_LOGIN_HINT } : {})
   });
   const back = await chrome.identity.launchWebAuthFlow({ url: url.href, interactive: true }).catch(e => {
     throw new Error(/did not approve|cancel/i.test(e.message || '') ? 'Cerraste la ventana de Google antes de terminar. Volvé a tocar Conectar.' : `No se pudo abrir el acceso de Google (${e.message || 'error'}). Revisá que el ID de cliente esté bien.`);
