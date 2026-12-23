@@ -1,5 +1,8 @@
 import { TIERS, PROFILES, evaluate } from './baseline.js';
 import { buildInsights, LIGHT } from './insights.js';
+import { deviceSummaries, deviceLines } from './devices.js';
+import { METRICS as CLARITY_METRICS, formatMetric, clarityLines } from './clarity.js';
+import { conversionReport } from './conversion-report.js';
 
 const stepsOf = session => PROFILES[session.profile || 'ecommerce'].steps;
 const profileLabel = session => PROFILES[session.profile || 'ecommerce'].label;
@@ -70,9 +73,9 @@ export function skippedNotes(session) {
 export function textSummary(session, result) {
   const date = new Date(session.startedAt).toLocaleString('es-AR');
   const ins = buildInsights(session, result);
-  const lines = [`Diagnóstico de eventos GA4 · ${session.origin}`, `Fecha: ${date} · Tipo de sitio: ${profileLabel(session)}`, '',
+  const lines = [`Diagnóstico CRO · ${session.origin}`, `Fecha: ${date} · Tipo de sitio: ${profileLabel(session)}`, '',
     ins.title.replace(/<\/?b>/g, ''), ins.lead, '', 'Hallazgos:', ...ins.findings.map(f => `- [${f.tag}] ${f.title}: ${f.text}`), '',
-    'Próximos pasos:', ...ins.steps.map((s, i) => `${i + 1}. ${s}`), '', ...(suiteSentence(session) ? [suiteSentence(session), ''] : []), '--- Detalle técnico ---', ALERT_TEXT[result.alert], ''];
+    'Próximos pasos:', ...ins.steps.map((s, i) => `${i + 1}. ${s}`), '', ...(deviceLines(session).length ? [...deviceLines(session), ''] : []), ...(suiteSentence(session) ? [suiteSentence(session), ''] : []), ...(clarityLines(session.clarity).length ? [...clarityLines(session.clarity), ''] : []), '--- Detalle técnico ---', ALERT_TEXT[result.alert], ''];
   for (const [tier, info] of Object.entries(TIERS)) {
     lines.push(`${info.label}:`);
     for (const r of result.rows.filter(row => row.tier === tier)) {
@@ -94,7 +97,7 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 
 const LIGHT_LABEL = { ok: 'l-ok', warn: 'l-warn', bad: 'l-bad', idle: 'l-idle' };
 
-export function htmlReport(session, result) {
+function legacyHtmlReport(session, result, shots = {}) {
   const ins = buildInsights(session, result);
   const date = new Date(session.startedAt);
   const dateText = date.toLocaleDateString('es-AR');
@@ -119,7 +122,7 @@ export function htmlReport(session, result) {
   }).join('');
 
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Diagnóstico de medición · ${esc(site)}</title>
+<title>Diagnóstico CRO · ${esc(site)}</title>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800;900&family=Chakra+Petch:wght@500;600&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:dark;--bg:#030508;--sunk:#070b12;--raised:#0c121c;--line:#1b2533;--ink:#f2f4f7;--muted:#9aa6b6;--soft:#c9d0da;--orange:#f55726;--ok:#3ddc97;--warn:#ffc24b;--grid:rgba(255,255,255,.035)}
@@ -171,6 +174,11 @@ ul.plain{list-style:none;padding:0;margin:0}ul.plain li{padding:8px 0;border-top
 .fstep{flex:1 1 130px;border:1px solid var(--line);border-radius:4px;padding:10px 12px;background:rgba(255,255,255,.02)}
 .fstep b{display:block;font-size:14px;margin:6px 0 2px;color:var(--ink)}.fstep small{display:block;color:var(--muted);font-size:12px;line-height:1.35}
 .fstep.no{border-color:var(--orange)}
+.dev .card{margin-bottom:0}.dev h3{margin:8px 0 6px}.dev ul.plain li{font-size:14px}
+.shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin-top:14px}
+.shots figure{margin:0}.shots img{width:100%;height:auto;border:1px solid var(--line);border-radius:4px;display:block;background:var(--raised)}
+.shots figcaption{font-family:"Chakra Petch",system-ui,sans-serif;color:var(--muted);font-size:12px;margin-top:4px}
+.clarity{width:100%;border-collapse:collapse;margin-top:16px;font-size:15px}.clarity th,.clarity td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right}.clarity th:first-child,.clarity td:first-child{text-align:left}.clarity small{color:var(--muted);font-size:12px}
 .forms .card{margin-bottom:12px}.forms h3{font-size:18px;margin:8px 0 2px}.forms .url{color:var(--muted);font-size:13px;word-break:break-all}
 pre.code{white-space:pre-wrap;word-break:break-word;background:var(--sunk);border:1px solid var(--line);border-radius:4px;padding:12px;font-size:12.5px;color:var(--soft)}
 .annex{border-top:1px solid var(--line)}
@@ -188,8 +196,8 @@ footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;
 @media print{.band{padding:24px 28px}.card,.hall .card,.flow .card,tr{break-inside:avoid}.annex{break-before:page}}
 </style></head><body>
 <div class="sky"><section class="band"><div class="wrap">
-<header class="top"><div class="logo">WE ARE<span>.</span></div><span class="meta">// DIAGNÓSTICO DE MEDICIÓN · ${esc(dateText)}</span></header>
-<div class="hud" style="margin-top:28px">[ EVENTOS GA4 · ${esc(site.toUpperCase())} · ${esc(PROFILES[profile].label.toUpperCase())} ]</div>
+<header class="top"><div class="logo">WE ARE<span>.</span></div><span class="meta">// DIAGNÓSTICO CRO · ${esc(dateText)}</span></header>
+<div class="hud" style="margin-top:28px">[ RECORRIDO Y MEDICIÓN · ${esc(site.toUpperCase())} · ${esc(PROFILES[profile].label.toUpperCase())} ]</div>
 <h1>${ins.title}</h1>
 <p class="lead">${esc(ins.lead)}</p>
 <div class="stats">
@@ -210,7 +218,9 @@ ${ins.findings.map((f, i) => `<div class="card${i === 0 && f.light === 'bad' ? '
 </div>
 </div></section>
 
-${formsSection(ins.forms)}
+${devicesSection(session, shots)}
+${claritySection(session)}
+${formsCards(ins.forms) ? `<section class="band forms"><div class="wrap"><div class="hud">[ MAPA DE FORMULARIOS ]</div>${formsCards(ins.forms)}</div></section>` : ''}
 <section class="band"><div class="wrap grid2">
 <div>
 <div class="hud">[ PRÓXIMOS PASOS ]</div>
@@ -241,13 +251,14 @@ ${gtm || '<li>No se detectó un contenedor de Google Tag Manager.</li>'}
 </ul>
 ${suiteAnnex(session)}
 ${formsAnnex(ins.forms)}
+${devicesAnnex(session)}
 <h3>Recorrido</h3>
 <ul class="plain">${steps}</ul>
 </div></section>
 
 <footer class="band"><div class="wrap">
-<span>WE ARE · Diagnóstico de medición digital</span>
-<span class="meta">// FUENTE: RECORRIDO CON LA EXTENSIÓN DE EVENTOS GA4${suiteSentence(session) ? ' + API DE GA4 Y GTM' : ''} · ${esc(date.toLocaleString('es-AR'))}${session.journey?.platform ? ` · ${esc(session.journey.platform.toUpperCase())}` : ''}</span>
+<span>WE ARE · Área de Proyectos · Diagnóstico CRO</span>
+<span class="meta">// FUENTE: RECORRIDO CON LA APP DIAGNÓSTICO CRO${suiteSentence(session) ? ' + API DE GA4 Y GTM' : ''}${session.clarity?.loadedAt ? ' + CLARITY' : ''} · ${esc(date.toLocaleString('es-AR'))}${session.journey?.platform ? ` · ${esc(session.journey.platform.toUpperCase())}` : ''}</span>
 </div></footer>
 </body></html>`;
 }
@@ -284,18 +295,15 @@ function suiteAnnex(session) {
 const escH = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const STEP_LIGHT = { ok: ['l-ok', 'Se mide'], no: ['l-bad', 'No se mide'], maybe: ['l-warn', 'A confirmar'] };
 
-function formsSection(forms = []) {
+function formsCards(forms = []) {
   if (!forms.length) return '';
   const multi = forms.filter(f => f.multi).length;
-  return `<section class="band forms"><div class="wrap">
-<div class="hud">[ MAPA DE FORMULARIOS ]</div>
-<h2>Qué se ve de cada formulario, paso por paso</h2>
+  return `<h2>Qué se ve de cada formulario, paso por paso</h2>
 <p>Encontramos ${forms.length} formulario${forms.length === 1 ? '' : 's'}${multi ? ` (${multi} con varios pasos)` : ''}. ${forms.some(f => f.walk?.steps?.length > 1) ? `Los completamos con datos de prueba ("Prueba Diagnóstico") paso por paso${forms.some(f => f.walk?.stop === 'submitted') ? ', hasta enviarlos' : ', sin enviarlos'}, y registramos qué llega a GA4 en cada uno.` : 'Los recorrimos sin completarlos ni enviarlos.'}</p>
 ${forms.map(f => `<div class="card"><span class="light ${f.issues.some(i => i.light === 'bad') ? 'l-bad' : f.issues.some(i => i.light === 'warn') ? 'l-warn' : 'l-ok'}">${f.rows.length} paso${f.rows.length === 1 ? '' : 's'}</span>
 <h3>${escH(f.title)}</h3><div class="url">${escH(f.url.replace(/^https?:\/\//, ''))}</div>
 <div class="fsteps">${f.rows.map(r => `<div class="fstep ${r.state}"><span class="light ${STEP_LIGHT[r.state][0]}">${String(r.n).padStart(2, '0')} · ${STEP_LIGHT[r.state][1]}</span><b>${escH(r.label)}</b><small>${r.fields ? `${r.fields} campo${r.fields === 1 ? '' : 's'}${r.options > 1 ? ` · ${r.options} opciones` : ''}` : escH(r.detail)}</small></div>`).join('')}</div>
-<ul class="sq">${f.issues.map(i => `<li>${escH(i.text)}</li>`).join('')}</ul></div>`).join('')}
-</div></section>`;
+<ul class="sq">${f.issues.map(i => `<li>${escH(i.text)}</li>`).join('')}</ul></div>`).join('')}`;
 }
 
 function formsAnnex(forms = []) {
@@ -308,3 +316,92 @@ ${forms.map(f => `<h3 style="font-size:16px">${escH(f.title)} · <code>${escH(f.
 <pre class="code">${f.spec.pushes.map(p => `// ${escH(p.when)}\n${escH(p.code)}`).join('\n\n')}</pre>`).join('')}
 <ul class="plain">${forms[0].spec.gtm.map(t => `<li><b>GTM:</b> ${escH(t)}</li>`).join('')}${forms[0].spec.ga4.map(t => `<li><b>GA4:</b> ${escH(t.replace(/form_name = \S+/, 'form_name'))}</li>`).join('')}</ul>`;
 }
+
+// Qué pasó en cada dispositivo, con las capturas de los pasos clave.
+const SHOT_STEPS = ['home', 'product', 'add_to_cart', 'cart', 'checkout', 'shipping', 'payment', 'plans', 'cta', 'form'];
+function claritySection(session) {
+  const c = session.clarity;
+  if (!c?.loadedAt) return '';
+  const cols = ['celular', 'computadora', 'tablet'].filter(k => c.devices[k]);
+  if (!cols.length) return '';
+  const n = v => (v === null || v === undefined ? '—' : Number(v).toLocaleString('es-AR'));
+  const row = (label, f, hint = '') => `<tr><td><b>${esc(label)}</b>${hint ? `<br><small>${esc(hint)}</small>` : ''}</td>${cols.map(k => `<td>${f(c.devices[k])}</td>`).join('')}</tr>`;
+  return `<section class="band"><div class="wrap">
+<div class="hud">[ COMPORTAMIENTO REAL · CLARITY ]</div>
+<h2>Qué hicieron las personas en el sitio en las últimas ${c.days * 24} horas</h2>
+<p>Datos de Microsoft Clarity por dispositivo, consultados el ${esc(new Date(c.loadedAt).toLocaleString('es-AR'))}. Los porcentajes son sesiones con ese comportamiento. Es una ventana corta: sirve para ver dónde hay fricción, no para medir tendencias.</p>
+<table class="clarity"><tr><th></th>${cols.map(k => `<th>${esc(k[0].toUpperCase() + k.slice(1))}</th>`).join('')}</tr>
+${row('Sesiones', d => n(d.sessions))}${row('Sesiones de bots', d => n(d.bots))}
+${Object.entries(CLARITY_METRICS).map(([key, m]) => row(m.label, d => formatMetric(key, d.metrics[key]), m.hint || '')).join('')}
+</table>
+</div></section>`;
+}
+
+function devicesSection(session, shots = {}) {
+  const all = deviceSummaries(session);
+  if (!all.length) return '';
+  return `<section class="band dev"><div class="wrap">
+<div class="hud">[ RECORRIDO POR DISPOSITIVO ]</div>
+<h2>Cómo se ${(session.profile || 'ecommerce') === 'leads' ? 'llega al formulario' : 'compra'} en ${all.length > 1 ? 'celular y en computadora' : all[0].label.toLowerCase()}</h2>
+<div class="grid2">
+${all.map(d => {
+    const imgs = d.rows.filter(r => SHOT_STEPS.includes(r.id) && shots[d.device]?.[r.id]);
+    return `<div class="card${d.light === 'bad' ? ' core' : ''}"><span class="light ${LIGHT_LABEL[d.light]}">${esc(d.label.toUpperCase())}</span>
+<h3>${esc(d.text)}</h3>
+<ul class="plain">${d.rows.map(r => `<li><span class="light ${r.status === 'ok' ? 'l-ok' : r.status === 'fail' ? 'l-warn' : 'l-idle'}">${r.status === 'ok' ? 'Funciona' : r.status === 'fail' ? 'Con traba' : r.status === 'skip' ? 'No aplica' : 'Sin probar'}</span> <b>${esc(r.label)}</b></li>`).join('')}</ul>
+${imgs.length ? `<div class="shots">${imgs.map(r => `<figure><img src="${shots[d.device][r.id]}" alt="${esc(d.label)}: ${esc(r.label)}" loading="lazy"><figcaption>${esc(r.label)}</figcaption></figure>`).join('')}</div>` : ''}
+</div>`;
+  }).join('')}
+</div>
+<p style="font-size:15px;color:var(--muted);margin-top:12px">Con traba quiere decir que el recorrido automático no pudo seguir. Antes de tomarlo como un problema del sitio se confirma a mano.</p>
+</div></section>`;
+}
+
+function devicesAnnex(session) {
+  const all = deviceSummaries(session);
+  if (!all.length) return '';
+  return `<h3>Recorrido por dispositivo (interno)</h3>
+<ul class="plain">${all.map(d => `<li><b>${esc(d.label)}</b> · ${esc(d.done)} de ${esc(d.total)} pasos hechos${!d.emulated ? ' · sin simulación del dispositivo (el depurador no se pudo conectar)' : ''}${d.canceled ? ' · se canceló el aviso del depurador' : ''}${d.reconnects ? ` · ${d.reconnects} reconexión(es) del depurador, es normal` : ''}
+${d.rows.filter(r => r.note).map(r => `<br><span class="meta">${esc(r.label)}:</span> ${esc(r.note)}`).join('')}
+${d.jsErrors.length ? `<br><span class="meta">Errores de JavaScript:</span> ${d.jsErrors.map(esc).join(' · ')}` : ''}
+${d.failedRequests.length ? `<br><span class="meta">Pedidos que fallaron:</span> ${d.failedRequests.map(esc).join(' · ')}` : ''}</li>`).join('')}</ul>`;
+}
+
+/** Informe que se entrega: formato del diagnóstico de conversión del Área de Proyectos. */
+export function htmlReport(session, result, shots = {}) {
+  const ins = buildInsights(session, result);
+  const tiers = Object.entries(TIERS).map(([tier, info]) => `
+    <h3>${esc(info.label)} <span class="meta">· si faltan: ${esc(info.alert.toLowerCase())}</span></h3>
+    <div class="tablewrap"><table><thead><tr><th>Evento</th><th>Estado</th><th>GA4</th><th>dataLayer</th><th>GTM</th><th>Detalle</th></tr></thead><tbody>
+    ${result.rows.filter(r => r.tier === tier).map(r => `<tr><td>${r.label !== r.name ? `${esc(r.label)}<br>` : ''}<code>${esc(r.name)}</code></td>
+      <td><span class="light ${LIGHT_LABEL[LIGHT[r.state]]}">${esc(r.state)}</span></td>
+      <td>${r.sentCount ? `Sí (${r.sentCount})` : 'No'}</td><td>${r.inDataLayer ? 'Sí' : 'No'}</td>
+      <td>${r.inGtm ? 'Configurado' : '-'}</td><td>${esc(r.notes.join(' '))}</td></tr>`).join('')}
+    </tbody></table></div>`).join('');
+  const gtm = Object.entries(session.gtm || {}).map(([id, c]) => `<li><b>${esc(id)}</b> ${c.status === 'ok'
+    ? `· versión ${esc(c.version)} · eventos GA4 configurados: ${esc((c.events || []).map(e => e.name + (e.paused ? ' (pausado)' : '')).join(', ') || 'ninguno')}`
+    : esc(c.error || c.status)}</li>`).join('');
+  const clarityTable = (() => {
+    const c = session.clarity;
+    if (!c?.loadedAt) return '';
+    const cols = ['celular', 'computadora', 'tablet'].filter(k => c.devices[k]);
+    const nn = v => (v === null || v === undefined ? '—' : Number(v).toLocaleString('es-AR'));
+    const row = (label, f) => `<tr><td>${esc(label)}</td>${cols.map(k => `<td class="num">${f(c.devices[k])}</td>`).join('')}</tr>`;
+    return `<h3>Clarity, últimas ${c.days * 24} h</h3><div class="tablewrap"><table><thead><tr><th></th>${cols.map(k => `<th class="num">${esc(k)}</th>`).join('')}</tr></thead><tbody>
+${row('Sesiones', d => nn(d.sessions))}${row('Sesiones de bots', d => nn(d.bots))}
+${Object.entries(CLARITY_METRICS).map(([key, m]) => row(m.label, d => formatMetric(key, d.metrics[key]))).join('')}</tbody></table></div>`;
+  })();
+  const body = `<p>Estados: Correcto (llegó con los datos clave), Parcial (llegó incompleto o no salió del sitio), Con errores, No detectado (el recorrido pasó por ese paso y no apareció) y No verificable (el recorrido no llegó a ese paso).</p>
+${tiers}
+${result.others.length ? `<h3>Otros eventos enviados a GA4</h3><p><code>${esc(result.others.join(', '))}</code></p>` : ''}
+<h3>Etiquetas</h3>
+<ul class="plain">
+<li><b>Propiedades GA4:</b> ${esc(session.gaIds.filter(id => /^G-/.test(id)).join(', ') || 'ninguna recibió datos')}</li>
+${(session.uaIds || []).length ? `<li><b>Universal Analytics:</b> ${esc(session.uaIds.join(', '))} (ya no recibe datos)</li>` : ''}
+${gtm || '<li>No se detectó un contenedor de Google Tag Manager.</li>'}
+</ul>
+${suiteAnnex(session)}${clarityTable}${formsAnnex(ins.forms)}${devicesAnnex(session)}`;
+  return conversionReport({ session, result, ins, shots, annex: { body, forms: formsCards(ins.forms) } });
+}
+
+export { legacyHtmlReport };

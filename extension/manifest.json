@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
-  "name": "WE ARE · Diagnóstico de eventos GA4",
-  "short_name": "Eventos GA4",
-  "version": "0.6.0",
-  "description": "Detecta qué eventos de GA4 y Google Tag Manager mide una tienda online o un sitio de contratación, y alerta si faltan los importantes.",
+  "name": "WE ARE · Diagnóstico CRO",
+  "short_name": "Diagnóstico CRO",
+  "version": "1.0.1",
+  "description": "Recorre un sitio como un cliente, en celular y computadora, y revisa qué mide GA4 y Tag Manager en cada paso. Nunca paga ni envía formularios por su cuenta.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA+PFJBo/9B7ucs2S4FU6GGDoMaUeNYLLwEV6jUpKIi6lJeotsP8pK7FUa8du1rdPlIwaNO6tSB2ynvK/UjY44FwGgr42wdhe22edlUdUHnWfl7RBVjpm4RsrsSIYiD8rHo+Bont3teNk80gb+8FJxvwUyMZh9YI92gsghVjbKI06WDAN6G6VEAAwrc6gf5Wi4tZcvx5mwTaz9o0bZzmpDOT4b9hek1ALTjzjPph/ICJxoYnSdrHZbVEWzicmYwpS5WRkkoMRCkPj+zDIEz4Fxuocx73LWZ/mGs7wxP60ITRSvi6LzmsP3tO78Td/9trq0kaEZqS14IXVWlCBzrhABzQIDAQAB",
   "minimum_chrome_version": "116",
   "action": {
-    "default_title": "Diagnóstico de eventos GA4",
+    "default_title": "Diagnóstico CRO",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",
@@ -33,10 +34,12 @@
     "scripting",
     "storage",
     "tabs",
-    "identity"
+    "identity",
+    "debugger",
+    "browsingData",
+    "unlimitedStorage"
   ],
   "host_permissions": [
     "<all_urls>"
-  ],
-  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAlhTZwc3Q8KdWb00dS4NSeKy/BXuujDu1s25KPHkS768CHIKg52y/QY5fWS3K23lJoWRd4wtmm1vlhwEKKyYSOcwshCOIU6ZUIXkslsqTv5hplVrrhWjPsIem6rbNFgJPpKFRADWKpo2snKMJiTpkTHKWydjpccMIl5pUofShfsd2bbRIE874uadSdx7puyDPldzeOoO0LS68rovboOs8M7grcIYrX3DquUg0ZDPkh6MSUD92XvTRw+qERx2O1Bw+kxKqpIarlY2jfzhFdqrfDEU5u179Ne9+ayAhKdULkYBHkIr1UbS4q6B5NrAQdvq76heti7GA9nPGWkGua0hTeQIDAQAB"
+  ]
 }

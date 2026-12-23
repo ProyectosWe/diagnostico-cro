@@ -1,8 +1,12 @@
 import { PROFILES, TIERS } from './lib/baseline.js';
 import { STATE_CLASS, ALERT_TEXT, analyze, textSummary, htmlReport } from './lib/report.js';
 import { buildInsights } from './lib/insights.js';
+import { deviceSummaries } from './lib/devices.js';
+import { buildCorrida } from './lib/export.js';
+import { METRICS as CLARITY_METRICS, formatMetric } from './lib/clarity.js';
 
 const $ = id => document.getElementById(id);
+$('app-version').textContent = 'v' + chrome.runtime.getManifest().version;
 let tabId = null;
 let session = null;
 let lastResult = null;
@@ -21,6 +25,7 @@ async function refreshTab() {
   const res = await send({ type: 'get' });
   session = res?.session || null;
   render(tab);
+  refreshClarity();
 }
 
 function toast(text) {
@@ -57,9 +62,14 @@ function render(tab) {
   $('submit-forms').checked = !!session.options?.submitForms;
   $('submit-forms').disabled = session.options?.advanceForms === false;
   $('shop-row').hidden = profile !== 'ecommerce';
-  $('checkout-test').checked = session.options?.checkoutTest !== false;
+  $('checkout-test').checked = session.options?.checkoutTest === true;
+  $('view-as').value = session.view || 'computadora';
+  $('view-as').disabled = !!session.journey?.running;
+  $('devices-opt').value = session.options?.devices || 'ambos';
+  $('fresh-visitor').checked = session.options?.freshVisitor !== false;
+  $('devices-opt').disabled = $('fresh-visitor').disabled = !!session.journey?.running;
   $('purchase-test').checked = !!session.options?.purchaseTest;
-  $('purchase-test').disabled = session.options?.checkoutTest === false;
+  $('purchase-test').disabled = session.options?.checkoutTest !== true;
   lastResult = result;
   const anyData = session.hits.length || session.dl.length || session.covered.length;
   const level = anyData ? result.alert : 'pendiente';
@@ -70,11 +80,20 @@ function render(tab) {
   $('btn-run').hidden = running;
   $('btn-stop').hidden = !running;
   $('journey-msg').textContent = session.journey?.message || 'Hacé los pasos a mano o tocá Recorrido automático. Marcá como hecho lo que recorras vos.';
+  const waiting = running && session.journey?.waiting;
+  $('journey-ask').hidden = !waiting;
+  $('journey-msg').hidden = !!waiting;
+  if (waiting) $('journey-ask-text').textContent = waiting.text;
   const steps = PROFILES[profile].steps;
+  const log = (session.log || []).slice(-12);
+  $('journey-log-box').hidden = !log.length;
+  $('journey-log').innerHTML = log.map(l => `<li><span>${new Date(l.ts).toLocaleTimeString('es-AR')}</span> ${esc(l.text)}</li>`).join('');
+  renderDevices();
   renderSteps(steps.filter(s => s.auto), $('steps'));
   renderSteps(steps.filter(s => !s.auto), $('steps-optional'));
   renderResults(result);
   renderSuite();
+  renderClarity();
   renderForms();
   renderTags();
   renderLive();
@@ -94,6 +113,14 @@ function renderTest(profile) {
     : t?.finishedAt ? `Prueba registrada a las ${new Date(t.finishedAt).toLocaleTimeString('es-AR')}. Los resultados ya la incluyen.`
     : (leads ? 'Solo con autorización del cliente. Tocá empezar, enviá el formulario en la pestaña y después tocá terminé. La extensión registra la conversión y form_submit, y avisa si la conversión se disparaba antes de enviar.'
       : 'Solo con autorización del cliente. Tocá empezar, completá la compra en la pestaña y después tocá terminé. La extensión registra purchase, envío y pago con sus parámetros.');
+}
+
+const LIGHT_CLASS = { ok: 'good', warn: 'partial', bad: 'error', idle: 'absent' };
+function renderDevices() {
+  const all = deviceSummaries(session);
+  const now = session.journey?.running ? session.journey.device : '';
+  $('devices').innerHTML = all.map(d => `<div class="device ${d.device === now ? 'current' : ''}"><span class="ico ${LIGHT_CLASS[d.light]}">${d.light === 'ok' ? '✔' : d.light === 'idle' ? '…' : '!'}</span>
+    <div><b>${esc(d.label)}</b> <small>${d.done}/${d.total} pasos${d.jsErrors.length ? ` · ${d.jsErrors.length} error(es) JS` : ''}${d.failedRequests.length ? ` · ${d.failedRequests.length} pedido(s) fallidos` : ''}${!d.emulated ? ' · sin simulación' : ''}</small><p>${esc(d.text)}</p></div></div>`).join('');
 }
 
 function renderSteps(list, root) {
@@ -209,6 +236,57 @@ $('g-property').addEventListener('change', e => {
 });
 $('btn-tag-assistant').addEventListener('click', () => chrome.tabs.create({ url: 'https://tagassistant.google.com/' }));
 
+let clarityState = { hasToken: false, left: 10 };
+async function refreshClarity() {
+  if (!session) return;
+  const res = await send({ type: 'clarity:status' });
+  if (res?.ok) clarityState = res;
+  renderClarity();
+}
+
+function renderClarity() {
+  if (!session) return;
+  const c = session.clarity;
+  const ids = session.clarityIds || [];
+  $('clarity-project').textContent = ids.length ? `Clarity detectado en el sitio: proyecto ${ids.join(', ')}.` : 'Todavía no se vio el script de Clarity en el sitio (aparece al navegar).';
+  $('clarity-token-row').hidden = clarityState.hasToken;
+  $('btn-clarity-save').hidden = clarityState.hasToken;
+  $('btn-clarity-load').hidden = $('btn-clarity-forget').hidden = !clarityState.hasToken;
+  $('btn-clarity-load').disabled = !!c?.loading || !clarityState.left;
+  $('btn-clarity-load').textContent = c?.loading ? 'Leyendo…' : c?.loadedAt ? 'Actualizar datos de Clarity' : 'Traer datos de Clarity';
+  $('btn-clarity-load').title = `Quedan ${clarityState.left} de 10 consultas hoy para este proyecto.`;
+  if (!c) { $('clarity').innerHTML = clarityState.hasToken ? `<p class="hint">Token guardado. Quedan ${clarityState.left} de 10 consultas hoy.</p>` : ''; return; }
+  if (c.loading) { $('clarity').innerHTML = '<p class="hint">Leyendo Clarity…</p>'; return; }
+  if (c.error) { $('clarity').innerHTML = `<div class="suite-block"><p class="warn">${esc(c.error)}</p></div>`; return; }
+  const cols = ['celular', 'computadora', 'tablet'].filter(k => c.devices[k]);
+  const row = (label, f) => `<tr><td>${esc(label)}</td>${cols.map(k => `<td>${f(c.devices[k])}</td>`).join('')}</tr>`;
+  const n = v => (v === null || v === undefined ? '—' : Number(v).toLocaleString('es-AR'));
+  $('clarity').innerHTML = `<div class="suite-block"><p><b>Últimas ${c.days * 24} h</b> · consultado ${new Date(c.loadedAt).toLocaleString('es-AR')} · quedan ${clarityState.left} consultas hoy</p>
+    <table class="clarity-table"><tr><th></th>${cols.map(k => `<th>${esc(k[0].toUpperCase() + k.slice(1))}</th>`).join('')}</tr>
+    ${row('Sesiones', d => n(d.sessions))}${row('Sesiones de bots', d => n(d.bots))}
+    ${Object.keys(CLARITY_METRICS).map(key => row(CLARITY_METRICS[key].label, d => formatMetric(key, d.metrics[key]))).join('')}</table>
+    ${c.otherMetrics?.length ? `<p class="hint">Otras métricas que trajo Clarity: ${esc(c.otherMetrics.join(', '))}.</p>` : ''}</div>`;
+}
+
+$('btn-clarity-save').addEventListener('click', async () => {
+  const token = $('clarity-token').value.trim();
+  if (!token) return toast('Pegá el token de Clarity.');
+  const res = await send({ type: 'clarity:token', token, remember: $('clarity-remember').checked });
+  $('clarity-token').value = '';
+  toast(res?.ok ? 'Token de Clarity guardado.' : res?.error || 'No se pudo guardar.');
+  await refreshClarity();
+});
+$('btn-clarity-load').addEventListener('click', async () => {
+  const res = await send({ type: 'clarity:load' });
+  if (!res?.ok) toast(res?.error || 'No se pudo leer Clarity.');
+  await refreshClarity();
+});
+$('btn-clarity-forget').addEventListener('click', async () => {
+  await send({ type: 'clarity:forget' });
+  toast('Token de Clarity borrado de este Chrome.');
+  await refreshClarity();
+});
+
 function hostsLine(s) {
   const byHost = {};
   for (const h of s.hits) {
@@ -231,9 +309,10 @@ function renderLive() {
 async function start(auto) {
   await send({ type: 'start', reload: !auto });
   if ($('intro-profile').value) await send({ type: 'profile', profile: $('intro-profile').value });
+  await send({ type: 'option', key: 'devices', value: $('intro-devices').value });
   if (auto) await send({ type: 'auto' });
   await refreshTab();
-refreshGoogle();
+  refreshGoogle();
 }
 
 $('btn-auto').addEventListener('click', () => start(true));
@@ -245,7 +324,12 @@ $('submit-forms').addEventListener('change', e => {
   if (e.target.checked && !confirm('Se va a enviar cada formulario con datos de prueba. Crea solicitudes reales en el sistema del cliente. ¿El cliente está avisado?')) { e.target.checked = false; return; }
   send({ type: 'option', key: 'submitForms', value: e.target.checked });
 });
-$('checkout-test').addEventListener('change', e => send({ type: 'option', key: 'checkoutTest', value: e.target.checked }));
+$('checkout-test').addEventListener('change', e => {
+  if (e.target.checked && !confirm('Se van a cargar un email y una dirección de prueba en el checkout. Deja un carrito abandonado en la tienda y puede disparar mails de recupero. ¿Tenés el OK de quien pidió el diagnóstico?')) { e.target.checked = false; return; }
+  send({ type: 'option', key: 'checkoutTest', value: e.target.checked });
+});
+$('devices-opt').addEventListener('change', e => send({ type: 'option', key: 'devices', value: e.target.value }));
+$('fresh-visitor').addEventListener('change', e => send({ type: 'option', key: 'freshVisitor', value: e.target.checked }));
 $('purchase-test').addEventListener('change', e => {
   if (e.target.checked && !confirm('Se va a hacer una compra real con datos de prueba (transferencia o efectivo, nunca tarjeta). Crea un pedido en la tienda que después hay que cancelar. ¿El cliente está avisado?')) { e.target.checked = false; return; }
   send({ type: 'option', key: 'purchaseTest', value: e.target.checked });
@@ -258,11 +342,13 @@ $('btn-test-finish').addEventListener('click', () => send({ type: 'test', action
 $('btn-test-cancel').addEventListener('click', () => send({ type: 'test', action: 'cancel' }));
 $('btn-run').addEventListener('click', () => send({ type: 'auto' }));
 $('btn-stop').addEventListener('click', () => send({ type: 'stop' }));
+for (const [id, answer] of [['btn-ask-retry', 'retry'], ['btn-ask-manual', 'manual'], ['btn-ask-cut', 'cut']])
+  $(id).addEventListener('click', () => { $('journey-ask').hidden = true; send({ type: 'answer', answer }); });
 $('btn-reset').addEventListener('click', async () => {
   if (!confirm('¿Borrar este diagnóstico y empezar de nuevo?')) return;
   await send({ type: 'reset' });
   refreshTab();
-refreshGoogle();
+  refreshGoogle();
 });
 document.addEventListener('click', e => {
   const btn = e.target.closest('button[data-step]');
@@ -271,17 +357,37 @@ document.addEventListener('click', e => {
 $('btn-copy').addEventListener('click', async () => {
   if (!session || !lastResult) return;
   await navigator.clipboard.writeText(textSummary(session, lastResult));
-  toast('Resumen copiado. Pegalo en la ficha del aplicativo o en Monday.');
+  toast('Resumen copiado. Pegalo en la conversación con Claude o en la corrida de Murph.');
 });
-$('btn-download').addEventListener('click', () => {
+$('btn-download').addEventListener('click', async () => {
   if (!session || !lastResult) return;
-  const blob = new Blob([htmlReport(session, lastResult)], { type: 'text/html' });
+  const shots = (await send({ type: 'shots' }))?.shots || {};
+  const blob = new Blob([htmlReport(session, lastResult, shots)], { type: 'text/html' });
   const a = document.createElement('a');
   const host = session.origin.replace(/^https?:\/\//, '').replace(/[^a-z0-9.-]/gi, '_');
   a.href = URL.createObjectURL(blob);
-  a.download = `eventos-ga4-${host}-${new Date().toISOString().slice(0, 10)}.html`;
+  a.download = `diagnostico-cro-${host}-${new Date().toISOString().slice(0, 10)}.html`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+});
+
+$('view-as').addEventListener('change', async e => {
+  const res = await send({ type: 'view', device: e.target.value });
+  if (e.target.value === 'celular' && res?.ok && !res.emulated) toast('No se pudo simular el celular: Chrome no dejó conectar el depurador.');
+  else if (e.target.value === 'celular') toast('Viendo como celular. Chrome muestra el aviso de depuración: no lo canceles.');
+});
+$('btn-export').addEventListener('click', async () => {
+  if (!session || !lastResult) return;
+  const shots = (await send({ type: 'shots' }))?.shots || {};
+  const data = buildCorrida(session, lastResult, buildInsights(session, lastResult), shots, chrome.runtime.getManifest().version);
+  const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+  const a = document.createElement('a');
+  const host = session.origin.replace(/^https?:\/\//, '').replace(/[^a-z0-9.-]/gi, '_');
+  a.href = URL.createObjectURL(blob);
+  a.download = `corrida-cro-${host}-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  toast('Corrida exportada. Importala en el panel Diagnóstico CRO.');
 });
 
 let renderTimer = null;

@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 version=$(node -p "require('./manifest.json').version")
 mkdir -p dist
-out="dist/weare-eventos-ga4-v${version}.zip"
+out="dist/weare-diagnostico-cro-v${version}.zip"
 rm -f "$out"
 tmp=$(mktemp -d)
 cp -r manifest.json background.js journey.js inject.js bridge.js config.js panel.html panel.css panel.js lib icons "$tmp/"

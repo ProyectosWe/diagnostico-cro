@@ -1,8 +1,9 @@
 // Conexión de solo lectura con Google Analytics 4 y Google Tag Manager.
 // El acceso se pide con la cuenta de Google de quien revisa; el permiso vive en la memoria de la
 // sesión del navegador y se borra al desconectar o al cerrar Chrome.
-import { GOOGLE_CLIENT_ID } from '../config.js';
+import { GOOGLE_CLIENT_ID, GOOGLE_LOGIN_HINT } from '../config.js';
 import { analyzeGtmVersion, summarizeGa4 } from './suite.js';
+import { REQUESTS, summarizeFunnel, summarizeDevices, summarizeChannels } from './ga4funnel.js';
 
 const SCOPES = ['https://www.googleapis.com/auth/analytics.readonly', 'https://www.googleapis.com/auth/tagmanager.readonly'];
 const ADMIN = 'https://analyticsadmin.googleapis.com/v1beta';
@@ -12,7 +13,8 @@ const MAX_PROPERTIES = 60; // propiedades que se revisan para encontrar la del s
 
 export async function clientId() {
   const { googleClientId } = await chrome.storage.local.get('googleClientId');
-  return googleClientId || GOOGLE_CLIENT_ID;
+  // El que viene en la versión manda: así un ID viejo o mal pegado no rompe la conexión.
+  return GOOGLE_CLIENT_ID || googleClientId || '';
 }
 
 export const redirectUri = () => chrome.identity.getRedirectURL();
@@ -28,7 +30,8 @@ export async function connect() {
   const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
   url.search = new URLSearchParams({
     client_id: id, response_type: 'token', redirect_uri: redirectUri(),
-    scope: SCOPES.join(' '), prompt: 'select_account', include_granted_scopes: 'true'
+    scope: SCOPES.join(' '), prompt: 'select_account', include_granted_scopes: 'true',
+    ...(GOOGLE_LOGIN_HINT ? { login_hint: GOOGLE_LOGIN_HINT } : {})
   });
   const back = await chrome.identity.launchWebAuthFlow({ url: url.href, interactive: true });
   const params = new URLSearchParams(new URL(back).hash.slice(1));
@@ -112,7 +115,14 @@ export async function readGa4(property) {
       dimensionFilter: { filter: { fieldName: 'eventName', stringFilter: { value: 'purchase' } } }
     }).catch(() => null)
   ]);
-  return summarizeGa4({ property, history, realtime, keyEvents, purchase });
+  // Embudo, dispositivos y canales para el informe de conversión (si falla, el resto sigue).
+  const [funnel, devices, channels] = await Promise.all(['funnel', 'devices', 'channels'].map(k => api(`${DATA}/${property.id}:runReport`, REQUESTS[k]).catch(() => null)));
+  return {
+    ...summarizeGa4({ property, history, realtime, keyEvents, purchase }),
+    funnel: funnel ? summarizeFunnel(funnel) : null,
+    devices: devices ? summarizeDevices(devices) : null,
+    channels: channels ? summarizeChannels(channels) : null
+  };
 }
 
 export async function readGtm(publicId, conversionPattern) {

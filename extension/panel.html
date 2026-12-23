@@ -3,16 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Diagnóstico de eventos GA4</title>
+  <title>Diagnóstico CRO</title>
   <link rel="stylesheet" href="panel.css">
 </head>
 <body>
-  <div class="top"><span>WE ARE</span><span>EVENTOS GA4 · GTM</span></div>
+  <div class="top"><span>WE ARE</span><span>DIAGNÓSTICO CRO <span id="app-version"></span></span></div>
+  <nav class="links"><a href="https://claude.ai/artifact/WGTUbkfuh2Sq7rDWv3MH4q" target="_blank" rel="noopener">Abrir el panel CRO</a><a href="https://claude.ai/artifact/9yd2d6TmjwoPTgrVbS7G1X" target="_blank" rel="noopener">Dar feedback</a></nav>
   <main>
     <header class="head">
       <div class="mark" aria-hidden="true">✦</div>
       <div>
-        <p class="eyebrow">DIAGNÓSTICO DE EVENTOS</p>
+        <p class="eyebrow">RECORRIDO Y MEDICIÓN</p>
         <h1 id="site">Abrí una tienda</h1>
         <small id="platform"></small>
       </div>
@@ -22,7 +23,7 @@
       <h2>Cómo se usa</h2>
       <ol class="list">
         <li>Abrí la tienda en esta pestaña.</li>
-        <li>Tocá <b>Recorrido automático</b>. En una tienda, navega, agrega un producto al carrito y llega al inicio del checkout. En un sitio de contratación, elige localidad, mira los planes y abre el formulario. <b>No compra ni envía formularios.</b></li>
+        <li>Tocá <b>Recorrido automático</b>. Recorre el sitio en celular y en computadora. En una tienda, navega, agrega un producto al carrito y frena en el inicio del checkout. En un sitio de contratación, elige localidad, mira los planes y abre el formulario. <b>No compra ni envía formularios.</b></li>
         <li>Si algún paso no se puede hacer solo, te lo pide y lo hacés vos. Los eventos se registran igual.</li>
       </ol>
       <label class="field">Tipo de sitio
@@ -32,11 +33,18 @@
           <option value="leads">Leads y contratación (formularios)</option>
         </select>
       </label>
+      <label class="field">Dispositivos
+        <select id="intro-devices">
+          <option value="ambos">Celular y computadora</option>
+          <option value="celular">Solo celular</option>
+          <option value="computadora">Solo computadora</option>
+        </select>
+      </label>
       <div class="actions">
-        <button id="btn-auto" class="accent">Recorrido automático</button>
-        <button id="btn-manual" class="secondary">Recorrer a mano</button>
+        <button id="btn-auto" class="accent">Recorrer el sitio automáticamente</button>
+        <button id="btn-manual" class="secondary">Navego yo</button>
       </div>
-      <p class="hint">Al empezar, la pestaña se recarga para medir desde la carga de la página. El carrito de la tienda queda con el producto agregado.</p>
+      <p class="hint">La app recorre el sitio sola como un cliente, en celular y computadora, hasta el inicio del checkout: registra los eventos y saca una captura de cada paso. Después revisás el resultado. Si un paso no se puede hacer solo, lo completás con "Navego yo".</p>
     </section>
 
     <section id="session" hidden>
@@ -45,7 +53,10 @@
         <div class="section-head">
           <div><p class="eyebrow">RECORRIDO</p><h2 id="journey-title">Pasos</h2></div>
           <div class="row-actions">
-            <button id="btn-run" class="accent">Recorrido automático</button>
+            <label class="field view-field">Ver como
+              <select id="view-as"><option value="computadora">Computadora</option><option value="celular">Celular</option></select>
+            </label>
+            <button id="btn-run" class="secondary">Recorrer automáticamente</button>
             <button id="btn-stop" class="secondary" hidden>Frenar</button>
           </div>
         </div>
@@ -57,17 +68,35 @@
             </select>
           </label>
           <small id="profile-note"></small>
+          <label class="field">Dispositivos
+            <select id="devices-opt">
+              <option value="ambos">Celular y computadora</option>
+              <option value="celular">Solo celular</option>
+              <option value="computadora">Solo computadora</option>
+            </select>
+          </label>
+          <label class="check-row"><input type="checkbox" id="fresh-visitor"> Entrar como cliente nuevo (borra cookies y datos de esta tienda antes de cada dispositivo)</label>
           <div id="type-row" hidden>
             <label class="check-row"><input type="checkbox" id="type-in-forms"> Escribir en un campo del formulario (sin enviarlo) para medir form_start</label>
             <label class="check-row"><input type="checkbox" id="advance-forms"> Avanzar los pasos de cada formulario con datos de prueba ("Prueba Diagnóstico", @example.com)</label>
             <label class="check-row"><input type="checkbox" id="submit-forms"> Enviar también el formulario: crea una solicitud de prueba real en el sistema del cliente</label>
           </div>
           <div id="shop-row" hidden>
-            <label class="check-row"><input type="checkbox" id="checkout-test"> Completar el checkout con datos de prueba (envío y medio de pago, sin tarjeta)</label>
+            <label class="check-row"><input type="checkbox" id="checkout-test"> Seguir después del inicio del checkout con datos de prueba (envío y medio de pago, sin tarjeta). Deja un carrito abandonado: solo con OK</label>
             <label class="check-row"><input type="checkbox" id="purchase-test"> Hacer también la compra de prueba: crea un pedido real en la tienda (con transferencia o efectivo)</label>
           </div>
         </div>
         <p id="journey-msg" class="hint"></p>
+        <div id="journey-ask" class="journey-ask" hidden>
+          <p><b>El recorrido está en pausa.</b> <span id="journey-ask-text"></span></p>
+          <div class="actions">
+            <button id="btn-ask-retry">Reintentar</button>
+            <button id="btn-ask-manual" class="secondary">Ya lo hice, seguí</button>
+            <button id="btn-ask-cut" class="secondary">Cortar acá</button>
+          </div>
+        </div>
+        <details id="journey-log-box"><summary>Qué hizo el recorrido</summary><ol id="journey-log" class="journey-log"></ol></details>
+        <div id="devices" class="devices"></div>
         <ul id="steps" class="steps"></ul>
         <details>
           <summary>Pasos opcionales (a mano)</summary>
@@ -111,6 +140,26 @@
         </details>
       </div>
 
+      <div class="panel suite-card" id="clarity-card">
+        <p class="eyebrow">CON ACCESO A CLARITY</p>
+        <h2>Comportamiento real en Clarity</h2>
+        <p id="clarity-text" class="hint">Trae de Clarity las últimas 72 horas por dispositivo: sesiones, clics de frustración, clics sin respuesta, errores de JavaScript, vuelta rápida, scroll y tiempo activo. No trae grabaciones.</p>
+        <p id="clarity-project" class="hint"></p>
+        <div id="clarity-token-row">
+          <label class="field">Token de Clarity del sitio
+            <input id="clarity-token" type="password" placeholder="Pegalo acá" autocomplete="off">
+          </label>
+          <label class="check-row"><input type="checkbox" id="clarity-remember"> Recordarlo en este Chrome (si no, se borra al cerrar Chrome)</label>
+          <p class="hint">Lo genera un administrador del proyecto en Clarity: Configuración, Exportación de datos, Generar token. Queda solo en este Chrome y nunca va al informe.</p>
+        </div>
+        <div class="actions">
+          <button id="btn-clarity-save" class="secondary">Guardar token</button>
+          <button id="btn-clarity-load" class="accent" hidden>Traer datos de Clarity</button>
+          <button id="btn-clarity-forget" class="quiet" hidden>Olvidar token</button>
+        </div>
+        <div id="clarity"></div>
+      </div>
+
       <div id="forms-panel" class="panel" hidden>
         <p class="eyebrow">FORMULARIOS</p>
         <h2>Pasos de cada formulario</h2>
@@ -135,6 +184,7 @@
       <div class="actions sticky">
         <button id="btn-copy" class="accent">Copiar resumen</button>
         <button id="btn-download" class="secondary">Descargar informe</button>
+        <button id="btn-export" class="secondary" title="Archivo para importar en el panel Diagnóstico CRO">Exportar corrida</button>
         <button id="btn-reset" class="quiet">Empezar de nuevo</button>
       </div>
       <p id="toast" class="hint" role="status"></p>

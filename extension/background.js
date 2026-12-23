@@ -1,8 +1,10 @@
 import { isGa4Collect, parseCollect } from './lib/ga4.js';
 import { eventFromDataLayer, LEAD_CONVERSION } from './lib/baseline.js';
 import * as google from './lib/google.js';
+import * as clarity from './lib/clarity.js';
 import { parseGtmContainer } from './lib/gtm.js';
-import { runJourney, stopJourney } from './journey.js';
+import { runJourney, stopJourney, answerJourney } from './journey.js';
+import { startDevice } from './lib/device.js';
 
 const MAX_ITEMS = 600;
 const sessions = new Map(); // tabId -> sesión
@@ -30,7 +32,17 @@ chrome.sidePanel?.setPanelBehavior({ openPanelOnActionClick: true }).catch(() =>
 function load() {
   if (!loaded) {
     loaded = chrome.storage.session.get('sessions').then(({ sessions: saved }) => {
-      for (const [id, s] of Object.entries(saved || {})) sessions.set(Number(id), s);
+      for (const [id, s] of Object.entries(saved || {})) {
+        // Si Chrome reinició el proceso de la extensión en medio de un recorrido, ese recorrido
+        // ya no sigue: se avisa en vez de mostrar "Recorriendo…" para siempre.
+        if (s.journey?.running) {
+          const where = s.journey.message ? ` (${s.journey.message.replace(/…$/, '')})` : '';
+          s.journey = { ...s.journey, running: false, waiting: null, message: `El recorrido se interrumpió${where}. Chrome cerró el proceso de la extensión. Tocá Recorrido automático para volver a empezar; los eventos ya registrados se mantienen.` };
+          s.log = [...(s.log || []), { ts: Date.now(), text: `• Recorrido interrumpido por Chrome${where}.` }];
+          for (const run of Object.values(s.devices || {})) if (run.status === 'running') Object.assign(run, { status: 'cut', reason: 'Chrome cerró el proceso de la extensión' });
+        }
+        sessions.set(Number(id), s);
+      }
     }).catch(() => {});
   }
   return loaded;
@@ -57,7 +69,8 @@ function newSession(tab) {
     startedAt: Date.now(), origin, startUrl: tab.url || '',
     hits: [], dl: [], gtmIds: [], gaIds: [], gtmUrls: {}, gtm: {},
     covered: [], steps: {}, journey: { running: false, message: '' }, log: [],
-    profile: null, profileAuto: false, options: { typeInForms: false, advanceForms: true, submitForms: false, checkoutTest: true, purchaseTest: false }, uaIds: [], cartRequests: []
+    profile: null, profileAuto: false, options: { typeInForms: false, advanceForms: true, submitForms: false, checkoutTest: false, purchaseTest: false, devices: 'ambos', freshVisitor: false },
+    uaIds: [], cartRequests: [], devices: {}, clarityIds: [], clarity: null
   };
 }
 
@@ -73,13 +86,74 @@ export function addLog(tabId, text) {
   persist(tabId);
 }
 
-export function markStep(tabId, step, status, note = '') {
+// Cada paso queda registrado por dispositivo. En el total, un paso hecho en un dispositivo
+// cuenta como hecho aunque en el otro se haya cortado.
+export function markStep(tabId, step, status, note = '', device = '') {
   const s = sessions.get(tabId);
   if (!s) return;
-  s.steps[step] = { status, note, ts: Date.now() };
+  if (device) {
+    const run = (s.devices ||= {})[device] ||= { steps: {} };
+    (run.steps ||= {})[step] = { status, note, ts: Date.now() };
+  }
+  const prev = s.steps[step];
+  if (!(device && prev?.status === 'ok' && status !== 'ok')) s.steps[step] = { status, note, ts: Date.now() };
   if (status === 'ok' && !s.covered.includes(step)) s.covered.push(step);
   persist(tabId);
 }
+
+export function setDeviceRun(tabId, device, patch) {
+  const s = sessions.get(tabId);
+  if (!s) return;
+  const run = (s.devices ||= {})[device] ||= { steps: {} };
+  Object.assign(run, patch);
+  persist(tabId);
+}
+
+// Las capturas se guardan aparte de la sesión: pesan y no hace falta mandarlas al panel en cada cambio.
+const shotKey = tabId => `shots:${tabId}`;
+let shotQueue = Promise.resolve();
+// Vista simulada mientras navega una persona: tabId -> control del depurador.
+const viewers = new Map();
+async function setView(tabId, device) {
+  const s = sessions.get(tabId);
+  const prev = viewers.get(tabId);
+  if (prev) {
+    viewers.delete(tabId);
+    const extra = await prev.stop().catch(() => ({}));
+    const run = (s.devices ||= {})[prev.device] ||= { steps: {} };
+    run.jsErrors = [...new Set([...(run.jsErrors || []), ...(extra.jsErrors || [])])].slice(0, 20);
+    run.failedRequests = [...new Set([...(run.failedRequests || []), ...(extra.failedRequests || [])])].slice(0, 20);
+  }
+  if (device === 'celular') {
+    const em = await startDevice(tabId, 'celular');
+    viewers.set(tabId, em);
+    if (!em.emulated) addLog(tabId, `• No se pudo simular el celular: ${em.attachError || 'Chrome no dejó conectar el depurador'}.`);
+    else chrome.tabs.reload(tabId).catch(() => {});
+  } else if (prev) chrome.tabs.reload(tabId).catch(() => {});
+  s.view = device;
+  persist(tabId);
+}
+
+// Captura de lo que se ve ahora (con la simulación si está activa).
+async function captureNow(tabId) {
+  const em = viewers.get(tabId);
+  if (em?.emulated) return em.shot();
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    return await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 45 });
+  } catch { return null; }
+}
+
+export function saveShot(tabId, device, step, image) {
+  shotQueue = shotQueue.then(async () => {
+    const key = shotKey(tabId);
+    const all = (await chrome.storage.local.get(key))[key] || {};
+    (all[device] ||= {})[step] = image;
+    await chrome.storage.local.set({ [key]: all });
+  }).catch(() => {});
+  return shotQueue;
+}
+const clearShots = tabId => { shotQueue = shotQueue.then(() => chrome.storage.local.remove(shotKey(tabId))).catch(() => {}); return shotQueue; };
 
 export function setJourney(tabId, journey) {
   const s = sessions.get(tabId);
@@ -145,6 +219,14 @@ async function readContainer(tabId, id) {
 // Envíos a GA4 (incluye sendBeacon y contenedores server-side con /g/collect).
 chrome.webRequest.onBeforeRequest.addListener(details => {
   if (details.tabId < 0) return;
+  const clarityId = clarity.projectFromUrl(details.url);
+  if (clarityId) {
+    load().then(() => {
+      const s = sessions.get(details.tabId);
+      if (s && addUnique(s.clarityIds ||= [], [clarityId])) persist(details.tabId);
+    });
+    return;
+  }
   const gtmMatch = /[?&]id=(GTM-[A-Z0-9]+)/.exec(details.url);
   const isGtmScript = gtmMatch && /\/gtm\.js/.test(details.url);
   if (!isGtmScript && !isGa4Collect(details.url)) return;
@@ -217,9 +299,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     }
     const tabId = msg.tabId;
     if (msg.type === 'get') return reply({ session: sessions.get(tabId) || null });
+    if (msg.type === 'shots') { await shotQueue; return reply({ shots: (await chrome.storage.local.get(shotKey(tabId)))[shotKey(tabId)] || {} }); }
     if (msg.type === 'start') {
       const tab = await chrome.tabs.get(tabId);
       sessions.set(tabId, newSession(tab));
+      await clearShots(tabId);
       await syncContentScripts();
       persist(tabId);
       // Se recarga para medir desde la carga de la página.
@@ -228,13 +312,31 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     }
     if (msg.type === 'reset') {
       stopJourney(tabId);
+      await viewers.get(tabId)?.stop().catch(() => {});
+      viewers.delete(tabId);
       sessions.delete(tabId);
+      await clearShots(tabId);
       await syncContentScripts();
       persist(tabId);
       return reply({ ok: true });
     }
+    if (msg.type === 'view') {
+      // Ver el sitio como celular o computadora mientras navega una persona (sin acciones automáticas).
+      const s = sessions.get(tabId);
+      if (!s) return reply({ ok: false });
+      await setView(tabId, msg.device === 'celular' ? 'celular' : 'computadora');
+      return reply({ ok: true, view: s.view, emulated: !!viewers.get(tabId)?.emulated });
+    }
     if (msg.type === 'step') {
-      markStep(tabId, msg.step, msg.done ? 'ok' : 'pending', msg.done ? 'Marcado por quien revisa.' : '');
+      const s0 = sessions.get(tabId);
+      const device = s0?.view || 'computadora';
+      markStep(tabId, msg.step, msg.done ? 'ok' : 'pending', msg.done ? 'Marcado por quien revisa.' : '', msg.done && !s0?.journey?.running ? device : '');
+      if (msg.done && s0 && !s0.journey?.running) {
+        const run = (s0.devices ||= {})[device] ||= { steps: {} };
+        if (!run.status || run.status === 'running') Object.assign(run, { status: 'manual', emulated: device === 'computadora' || !!viewers.get(tabId)?.emulated });
+        persist(tabId);
+        captureNow(tabId).then(img => { if (img) saveShot(tabId, device, msg.step, img); });
+      }
       if (!msg.done) {
         const s = sessions.get(tabId);
         if (s) s.covered = s.covered.filter(c => c !== msg.step);
@@ -243,9 +345,14 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       return reply({ ok: true });
     }
     if (msg.type === 'auto') {
-      runJourney(tabId, { addLog, markStep, setJourney, getSession, setProfile, setForms, setTest, setContacts }).catch(error => {
+      // El recorrido automático maneja su propia simulación: se apaga la de "ver como celular".
+      if (viewers.has(tabId)) { await viewers.get(tabId).stop().catch(() => {}); viewers.delete(tabId); const s = sessions.get(tabId); if (s) { s.view = 'computadora'; persist(tabId); } }
+      // Mientras corre el recorrido, una llamada liviana cada 20 s evita que Chrome dé por
+      // inactivo el proceso de la extensión y lo cierre en medio de una espera larga.
+      const keepAlive = setInterval(() => chrome.runtime.getPlatformInfo().catch(() => {}), 20000);
+      runJourney(tabId, { addLog, markStep, setJourney, getSession, setProfile, setForms, setTest, setContacts, setDeviceRun, saveShot }).catch(error => {
         setJourney(tabId, { running: false, message: `El recorrido se detuvo: ${error.message}` });
-      });
+      }).finally(() => clearInterval(keepAlive));
       return reply({ ok: true });
     }
     if (msg.type === 'test') {
@@ -272,6 +379,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       return reply({ ok: true });
     }
     if (msg.type === 'stop') { stopJourney(tabId); return reply({ ok: true }); }
+    if (msg.type === 'answer') return reply({ ok: answerJourney(tabId, msg.answer) });
+    if (msg.type.startsWith('clarity:')) {
+      try { return reply({ ok: true, ...(await handleClarity(tabId, msg)) }); }
+      catch (error) { return reply({ ok: false, error: error.message }); }
+    }
     if (msg.type.startsWith('google:')) {
       try { return reply({ ok: true, ...(await handleGoogle(tabId, msg)) }); }
       catch (error) { return reply({ ok: false, error: error.message }); }
@@ -283,7 +395,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 
 chrome.tabs.onRemoved.addListener(tabId => {
   load().then(() => {
-    if (sessions.delete(tabId)) { persist(tabId); syncContentScripts(); }
+    if (sessions.delete(tabId)) { persist(tabId); syncContentScripts(); clearShots(tabId); }
   });
 });
 
@@ -334,6 +446,29 @@ async function handleGoogle(tabId, msg) {
     await Promise.all(tasks);
     s.suite.loading = false;
     s.suite.loadedAt = Date.now();
+    persist(tabId);
+    return {};
+  }
+  throw new Error('Acción desconocida');
+}
+
+// --- Comportamiento en Clarity (solo lectura, con el token del proyecto) ---
+const siteKey = s => { try { return new URL(s.origin).host.replace(/^www\./, ''); } catch { return ''; } };
+
+async function handleClarity(tabId, msg) {
+  const s = sessions.get(tabId);
+  if (!s?.origin) throw new Error('Primero empezá un diagnóstico en esta pestaña.');
+  const site = siteKey(s);
+  if (msg.type === 'clarity:status') {
+    return { site, hasToken: !!(await clarity.getToken(site)), remembered: await clarity.remembered(site), ...(await clarity.usage(site)) };
+  }
+  if (msg.type === 'clarity:token') { await clarity.setToken(site, msg.token, !!msg.remember); return {}; }
+  if (msg.type === 'clarity:forget') { await clarity.setToken(site, ''); s.clarity = null; persist(tabId); return {}; }
+  if (msg.type === 'clarity:load') {
+    s.clarity = { loading: true };
+    persist(tabId);
+    try { s.clarity = await clarity.readClarity(site, { days: msg.days || 3 }); }
+    catch (error) { s.clarity = { error: error.message }; }
     persist(tabId);
     return {};
   }

@@ -8,6 +8,7 @@ button:hover:not(:disabled){filter:brightness(1.15)}button:disabled{opacity:.55;
 .accent{background:var(--orange);border:1px solid var(--orange);color:#141721}
 .secondary{background:#1c2a43;border:1px solid #435374}
 .quiet{background:none;border:1px solid transparent;color:var(--muted)}
+.links{display:flex;justify-content:flex-end;gap:14px;padding:6px 14px;font:600 .72rem Arial;background:#0f1420}.links a{color:var(--orange);text-decoration:none}.links a:hover,.links a:focus-visible{text-decoration:underline}
 .top{height:26px;background:var(--orange);color:#131722;display:flex;align-items:center;justify-content:space-between;padding:0 14px;font:750 .62rem Orbitron,Arial;letter-spacing:.08em}
 main{padding:14px 14px 30px;background:radial-gradient(ellipse at 80% 0,#172948 0,transparent 340px)}
 .head{display:flex;gap:10px;align-items:center;margin-bottom:12px}
@@ -74,3 +75,22 @@ code.block { display: block; word-break: break-all; padding: 8px; margin: 6px 0;
 .suite-block .warn, .tags .warn { color: #ffb020; }
 .suite-block .bad { color: #ff6b5b; }
 .src.hist { border-style: dashed; }
+.devices{display:grid;gap:6px;margin:0 0 10px}
+.device{display:grid;grid-template-columns:20px 1fr;gap:8px;padding:8px;border-radius:7px;background:#0d1729;border:1px solid var(--edge);font-size:.78rem}
+.device.current{border-color:var(--orange)}
+.device .ico{font-weight:800;text-align:center}
+.device small{color:var(--muted)}
+.device p{margin:2px 0 0}
+
+.clarity-table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 12px; }
+.clarity-table th, .clarity-table td { text-align: right; padding: 4px 6px; border-bottom: 1px solid rgba(255,255,255,.08); }
+.clarity-table th:first-child, .clarity-table td:first-child { text-align: left; }
+
+#journey-log-box { margin-top: 6px; font-size: 12px; }
+#journey-log-box summary { cursor: pointer; color: var(--muted, #9aa); }
+.journey-log { margin: 6px 0 0; padding-left: 18px; max-height: 180px; overflow: auto; }
+.journey-log li { margin: 2px 0; }
+.journey-log span { opacity: .6; margin-right: 4px; }
+
+.view-field{margin-top:0;min-width:120px}.row-actions{display:flex;gap:8px;align-items:end;flex-wrap:wrap}
+.journey-ask{margin-top:10px;padding:10px 12px;border:1px solid var(--accent, #F04E23);border-radius:6px;background:rgba(240,78,35,.08);font-size:.8rem;line-height:1.5}.journey-ask .actions{margin-top:8px}
