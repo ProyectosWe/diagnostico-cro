@@ -401,3 +401,16 @@ chrome.tabs.onActivated.addListener(() => { if (!fixedTab) refreshTab(); });
 chrome.tabs.onUpdated.addListener((id, info) => { if (id === tabId && info.url) refreshTab(); });
 refreshTab();
 refreshGoogle();
+
+// Aviso de versión nueva (la revisa el fondo cada 6 horas; acá se muestra y se puede forzar).
+async function showUpdate(force) {
+  let info = (await chrome.storage.local.get('updateInfo')).updateInfo;
+  if (force || !info) info = (await chrome.runtime.sendMessage({ type: 'update:check' }).catch(() => null))?.info || info;
+  const box = document.getElementById('update-banner');
+  if (!info || !info.available) { box.hidden = true; return; }
+  document.getElementById('update-text').textContent = `Tenés la ${info.current} y ya está la ${info.version}.${info.notes ? ' ' + info.notes : ''}`;
+  document.getElementById('btn-update-zip').onclick = () => { const u = info.zipUrl || info.pageUrl; if (u) chrome.tabs.create({ url: u }); };
+  document.getElementById('btn-update-ext').onclick = () => navigator.clipboard.writeText('chrome://extensions').then(() => toast('Copiado. Pegalo en una pestaña nueva.')).catch(() => toast('Escribí chrome://extensions en una pestaña nueva.'));
+  box.hidden = false;
+}
+showUpdate(true);
