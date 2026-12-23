@@ -48,6 +48,12 @@ Los umbrales están en `lib/visual.js` (`LIMITS`) para ajustarlos con el feedbac
 
 El informe se arma en dos partes: **Parte 01 · Lo que se ve roto** (para Diseño y Desarrollo, con dónde verlo y la captura) y **Parte 02 · Conversión** (tres capas). Si falta GA4, Tag Manager o Clarity, el informe cuenta qué se vio y qué sumaría conectarlos, en vez de quedar vacío. El diseño es el mismo del informe de medición (`lib/style.js`).
 
+## Publicar una versión nueva (para quien mantiene la extensión)
+1. Subir `version` en `extension/manifest.json`, correr `npm test` y `./build-zip.sh`.
+2. Copiar el zip a `releases/` y sumar las novedades en `releases/LEEME.md`.
+3. Actualizar `latest.json` (raíz del repo, en la rama `main`) con la versión, `notes` y `zipUrl`. Desde ese momento las extensiones del equipo muestran el aviso de versión nueva (se revisa cada 6 horas).
+4. Dejar el aviso con los pasos en la tarea del Starter Kit en el HUB.
+
 ## Feedback
 
 Arriba del panel lateral hay dos links: **Abrir el panel CRO** (donde se importa la corrida y se arma el informe) y **Dar feedback** (formulario del equipo para errores, mejoras y dudas). La guía de uso para el equipo está en el starter kit.

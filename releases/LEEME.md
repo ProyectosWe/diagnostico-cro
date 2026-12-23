@@ -1,12 +1,16 @@
 # Versiones de la extensión Diagnóstico CRO
 
-Cada zip está listo para cargar en Chrome. La última es `weare-diagnostico-cro-v1.0.1.zip`.
+Cada zip está listo para cargar en Chrome. La última es `weare-diagnostico-cro-v1.1.1.zip`.
 
 Instalar: descomprimir en una carpeta fija, abrir `chrome://extensions`, activar el modo de desarrollador, tocar "Cargar descomprimida" y elegir la carpeta. Arriba del panel lateral tiene que decir la versión.
 
 Actualizar: descomprimir el zip nuevo en la misma carpeta, pisando los archivos, y tocar el ícono de recargar de la extensión en `chrome://extensions`. No se pierde la configuración.
 
 ## Novedades
+
+**v1.1.1** (incluye todo lo de la 1.1.0: revisión visual, errores de consola e informe en dos partes)
+- La extensión avisa sola cuando hay una versión nueva: aparece "NEW" en el ícono, una notificación y un cartel con los pasos arriba del panel. Revisa cada 6 horas leyendo `latest.json` de este repo (no envía ningún dato). No instala nada sola: la actualización es a mano, con los pasos de arriba.
+- Si Google no deja entrar con la cuenta, el mensaje lo explica en vez de mostrar un código.
 
 **v1.0.1**
 - La conexión con Google ya viene configurada: no hace falta pegar el ID de cliente.
