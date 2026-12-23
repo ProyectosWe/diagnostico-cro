@@ -5,6 +5,7 @@ import * as clarity from './lib/clarity.js';
 import { parseGtmContainer } from './lib/gtm.js';
 import { runJourney, stopJourney, answerJourney } from './journey.js';
 import { startDevice } from './lib/device.js';
+import { checkUpdate } from './lib/update.js';
 
 const MAX_ITEMS = 600;
 const sessions = new Map(); // tabId -> sesión
@@ -283,6 +284,7 @@ chrome.webRequest.onCompleted.addListener(details => {
 }, { urls: ['<all_urls>'] });
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg?.type === 'update:check') { runUpdateCheck(false).then(info => reply({ ok: !!info, info })); return true; }
   (async () => {
     await load();
     if (msg.type === 'page:dl' || msg.type === 'page:ids') {
@@ -488,3 +490,26 @@ async function handleClarity(tabId, msg) {
 async function loadGa4(s, property) {
   s.suite.ga4 = await google.readGa4(property);
 }
+
+// --- Aviso de versión nueva ---
+async function runUpdateCheck(notify) {
+  try {
+    const info = await checkUpdate();
+    const { updateNotified } = await chrome.storage.local.get('updateNotified');
+    await chrome.storage.local.set({ updateInfo: { ...info, checkedAt: Date.now() } });
+    await chrome.action.setBadgeText({ text: info.available ? 'NEW' : '' });
+    if (info.available) await chrome.action.setBadgeBackgroundColor({ color: '#F04E23' });
+    if (info.available && notify && updateNotified !== info.version) {
+      await chrome.storage.local.set({ updateNotified: info.version });
+      chrome.notifications.create('weare-update', {
+        type: 'basic', iconUrl: 'icons/icon128.png', title: 'Hay una versión nueva de Diagnóstico CRO',
+        message: `Tenés la ${info.current} y está la ${info.version}. Abrí el panel de la extensión para ver los pasos para actualizar.`
+      });
+    }
+    return info;
+  } catch (e) { return null; }
+}
+chrome.runtime.onInstalled.addListener(() => { chrome.alarms.create('weare-update', { delayInMinutes: 1, periodInMinutes: 360 }); });
+chrome.runtime.onStartup.addListener(() => { chrome.alarms.create('weare-update', { delayInMinutes: 1, periodInMinutes: 360 }); });
+chrome.alarms.onAlarm.addListener(a => { if (a.name === 'weare-update') runUpdateCheck(true); });
+chrome.notifications.onClicked.addListener(id => { if (id === 'weare-update') { chrome.notifications.clear(id); chrome.tabs.create({ url: chrome.runtime.getURL('panel.html') }); } });

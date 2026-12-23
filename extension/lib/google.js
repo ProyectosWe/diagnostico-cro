@@ -1,7 +1,7 @@
 // Conexión de solo lectura con Google Analytics 4 y Google Tag Manager.
 // El acceso se pide con la cuenta de Google de quien revisa; el permiso vive en la memoria de la
 // sesión del navegador y se borra al desconectar o al cerrar Chrome.
-import { GOOGLE_CLIENT_ID } from '../config.js';
+import { GOOGLE_CLIENT_ID, GOOGLE_ACCOUNT_HINT } from '../config.js';
 import { analyzeGtmVersion, summarizeGa4 } from './suite.js';
 import { REQUESTS, summarizeFunnel, summarizeDevices, summarizeChannels } from './ga4funnel.js';
 
@@ -29,15 +29,23 @@ export async function connect() {
   const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
   url.search = new URLSearchParams({
     client_id: id, response_type: 'token', redirect_uri: redirectUri(),
-    scope: SCOPES.join(' '), prompt: 'select_account', include_granted_scopes: 'true'
+    scope: SCOPES.join(' '), prompt: 'select_account', include_granted_scopes: 'true',
+    ...(GOOGLE_ACCOUNT_HINT ? { login_hint: GOOGLE_ACCOUNT_HINT } : {})
   });
-  const back = await chrome.identity.launchWebAuthFlow({ url: url.href, interactive: true });
+  const back = await chrome.identity.launchWebAuthFlow({ url: url.href, interactive: true }).catch(e => {
+    throw new Error(/did not approve|cancel/i.test(e.message || '') ? 'Cerraste la ventana de Google antes de terminar. Volvé a tocar Conectar.' : `No se pudo abrir el acceso de Google (${e.message || 'error'}). Revisá que el ID de cliente esté bien.`);
+  });
   const params = new URLSearchParams(new URL(back).hash.slice(1));
-  if (params.get('error')) throw new Error(`Google rechazó el acceso: ${params.get('error')}`);
+  if (params.get('error')) throw new Error(googleError(params.get('error')));
   const token = { value: params.get('access_token'), expires: Date.now() + Number(params.get('expires_in') || 3600) * 1000, scope: params.get('scope') || '' };
   if (!token.value) throw new Error('Google no devolvió el permiso.');
   await chrome.storage.session.set({ googleToken: token });
   return token;
+}
+
+function googleError(code) {
+  if (code === 'access_denied') return 'Google no dejó entrar con esa cuenta. Probá con otra o pedile a quien administra el proyecto de Google Cloud que habilite tu cuenta (access_denied).';
+  return `Google rechazó el acceso: ${code}`;
 }
 
 export async function disconnect() {

@@ -250,3 +250,11 @@ test('formularios: pasos sin medir, conversión al abrir y especificación', asy
   assert.match(html, /Qué se ve de cada formulario, paso por paso/);
   assert.match(html, /form_step/);
 });
+
+test('versión nueva: compara de a número y no confunde 1.10 con 1.9', async () => {
+  const { newer } = await import('../lib/update.js');
+  assert.equal(newer('1.1.1', '1.1.0'), true);
+  assert.equal(newer('1.10.0', '1.9.9'), true);
+  assert.equal(newer('1.1.0', '1.1.0'), false);
+  assert.equal(newer('1.0.9', '1.1.0'), false);
+});
